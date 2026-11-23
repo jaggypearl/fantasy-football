@@ -363,6 +363,19 @@ def main() -> None:
     if missing_game:
         print(f"[warn] {missing_game} player-week rows could not be matched to a schedule game for their team/week combination.")
 
+    # A scheduled game with no final score has not been played yet. A player
+    # whose only row for it comes from that week's injury report would be
+    # zero-filled below into a 0-stat game that never happened, so drop him.
+    box_keys = pd.MultiIndex.from_frame(box_scores[["player_id", "season", "week"]].drop_duplicates())
+    has_box = pd.MultiIndex.from_frame(base[["player_id", "season", "week"]]).isin(box_keys)
+    unplayed = base["game_id"].notna() & base["home_score"].isna() & ~has_box
+    if unplayed.any():
+        dropped = base.loc[unplayed].groupby(["season", "week", "game_id"]).size()
+        print(f"[info] dropped {int(unplayed.sum())} injury-report-only player-week rows for games not yet played:")
+        for (season, week, game_id), count in dropped.items():
+            print(f"    {game_id}: {count} rows")
+        base = base[~unplayed].copy()
+
     print("Joining box_scores stats...")
     box_join_cols = [c for c in box_scores.columns if c not in ("player_id", "season", "week", "box_team", "player_name")]
     cols_before = list(base.columns)

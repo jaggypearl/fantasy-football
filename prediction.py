@@ -1041,9 +1041,22 @@ def predict(name: str, requested_week: int | None = None, today: date | None = N
 
     team_def = opp_def = None
     league_avg = None
+    defense_note = SEASON_FORM_NOTES
     if TEAM_AGGS_PATH.exists():
         aggs = pd.read_parquet(TEAM_AGGS_PATH)
-        aggs = aggs[aggs["season"] == float(CONTEXT_SEASON)]
+        # Layer 2's rows are whole-season sums of every game played so far. The
+        # 2026 row is only safe when no game from the target week on has been
+        # played (otherwise a backtest would see its own game); else use 2025.
+        reg = regular_season(schedule)
+        played_late = reg[(reg["week"] >= week) & reg["home_score"].notna()]
+        current = aggs[aggs["season"] == float(TARGET_SEASON)]
+        if played_late.empty and not current.empty:
+            aggs = current
+            last_week = int(reg.loc[reg["home_score"].notna(), "week"].max())
+            defense_note = (f"team defensive strength and matchup advantage are {TARGET_SEASON} "
+                            f"season-to-date (games through week {last_week}, unshrunk)")
+        else:
+            aggs = aggs[aggs["season"] == float(CONTEXT_SEASON)]
         team_def = lookup_row(aggs, "team", team)
         opp_def = lookup_row(aggs, "team", opponent)
         if position in DEF_STRENGTH_COLS and not aggs.empty:
@@ -1173,7 +1186,7 @@ def predict(name: str, requested_week: int | None = None, today: date | None = N
     print(f"[context: {context_source}; {len(defaulted)} of {len(feature_cols)} features unavailable]")
     if refreshed:
         print(f"[depth chart refresh: {refreshed}]")
-    print(f"[note: {SEASON_FORM_NOTES}]")
+    print(f"[note: {defense_note}]")
 
 
 def main() -> None:
