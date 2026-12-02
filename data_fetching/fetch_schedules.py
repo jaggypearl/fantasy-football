@@ -1,6 +1,6 @@
 from pathlib import Path
 
-import nfl_data_py as nfl
+from schedule_source import load_schedules
 
 from season_args import seasons
 
@@ -13,7 +13,7 @@ def main() -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
     for year in seasons(START_YEAR, END_YEAR, __doc__):
-        data = nfl.import_schedules([year])
+        data = load_schedules([year])
 
         if data is None:
             print(f"No data returned for {year}; skipping.")

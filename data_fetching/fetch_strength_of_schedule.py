@@ -1,6 +1,6 @@
 from pathlib import Path
 
-import nfl_data_py as nfl
+from schedule_source import load_schedules
 import pandas as pd
 
 from season_args import seasons
@@ -46,7 +46,7 @@ def main() -> None:
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    schedules = nfl.import_schedules(list(range(START_YEAR - 1, END_YEAR + 1)))
+    schedules = load_schedules(list(range(START_YEAR - 1, END_YEAR + 1)))
 
     if schedules is None:
         print("No schedule data returned; aborting.")

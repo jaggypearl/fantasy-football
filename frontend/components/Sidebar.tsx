@@ -3,11 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-
-const LINKS = [
-  { href: "/", label: "Player lookup" },
-  { href: "/rankings", label: "Rankings" },
-];
+import ToolIcon from "@/components/ToolIcon";
+import { TOOLS, isActiveTool } from "@/lib/tools";
 
 export default function Sidebar() {
   const pathname = usePathname();
@@ -19,6 +16,7 @@ export default function Sidebar() {
   return (
     <header className="sidebar">
       <Link href="/" className="sidebar-brand">
+        <span className="sidebar-brand-mark" aria-hidden="true" />
         Projections
       </Link>
       <button
@@ -30,16 +28,18 @@ export default function Sidebar() {
       >
         {open ? "Close" : "Menu"}
       </button>
-      <nav id="site-nav" className="sidebar-nav" data-open={open} aria-label="Main">
+      <nav id="site-nav" className="sidebar-nav" data-open={open} aria-label="Tools">
+        <p className="sidebar-heading">Tools</p>
         <ul className="nav-list">
-          {LINKS.map((link) => (
-            <li key={link.href}>
+          {TOOLS.map((tool) => (
+            <li key={tool.href}>
               <Link
-                href={link.href}
+                href={tool.href}
                 className="nav-link"
-                aria-current={pathname === link.href ? "page" : undefined}
+                aria-current={isActiveTool(tool, pathname) ? "page" : undefined}
               >
-                {link.label}
+                <ToolIcon name={tool.icon} />
+                {tool.label}
               </Link>
             </li>
           ))}

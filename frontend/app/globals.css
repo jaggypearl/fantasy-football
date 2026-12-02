@@ -1,36 +1,55 @@
 /* ==========================================================================
    DESIGN TOKENS
-   Every color, font, size, spacing and radius used by the app lives here.
-   Components reference these variables only; restyle the site by editing
-   this block (and its dark-mode counterpart just below).
+   Every color, font, size, spacing, radius, shadow and texture used by the
+   app lives here. Components reference these variables only: restyle the
+   site by editing this block. Light theme only.
    ========================================================================== */
 :root {
+  color-scheme: light;
+
+  /* Paper background: a beige base with two generated SVG layers on top
+     (soft wrinkles + fine grain), multiplied together. Swap the base color
+     or either texture to change the feel; set a texture to `none` to drop it. */
+  --color-paper: #ede3cf;
+  --texture-paper-wrinkles: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='520' height='520'%3E%3Cfilter id='w' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.006 0.009' numOctaves='5' seed='11' stitchTiles='stitch'/%3E%3CfeDiffuseLighting surfaceScale='4' lighting-color='white'%3E%3CfeDistantLight azimuth='225' elevation='52'/%3E%3C/feDiffuseLighting%3E%3CfeComponentTransfer%3E%3CfeFuncR type='linear' slope='0.55' intercept='0.58'/%3E%3CfeFuncG type='linear' slope='0.55' intercept='0.58'/%3E%3CfeFuncB type='linear' slope='0.55' intercept='0.58'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23w)'/%3E%3C/svg%3E");
+  --texture-paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' seed='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0.33 0.33 0.33 0 0 0.33 0.33 0.33 0 0 0.33 0.33 0.33 0 0 0 0 0 0 1'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='linear' slope='0.16' intercept='0.9'/%3E%3CfeFuncG type='linear' slope='0.16' intercept='0.9'/%3E%3CfeFuncB type='linear' slope='0.16' intercept='0.9'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+
   /* Colors */
-  --color-bg: #ffffff;
-  --color-surface: #f9f9f9; /* sidebar, table header, card fills */
-  --color-surface-hover: #f0f0f0;
-  --color-surface-active: #ececec;
-  --color-border: #e5e5e5;
-  --color-border-strong: #d4d4d4;
-  --color-text: #0d0d0d;
-  --color-text-muted: #5d5d5d;
-  --color-text-subtle: #8f8f8f;
-  --color-primary: #0d0d0d; /* primary button, active pill */
-  --color-primary-hover: #2f2f2f;
-  --color-primary-text: #ffffff;
-  --color-focus: #2563eb;
-  --color-error: #b42318;
-  --color-skeleton: #ededed;
-  --color-overlay: #ffffff; /* autocomplete dropdown, mobile menu */
+  --color-bg: var(--color-paper);
+  --color-sidebar: rgba(196, 176, 140, 0.22); /* tint over the paper, so the texture shows through */
+  --color-surface: rgba(255, 251, 242, 0.72); /* cards, table, status boxes */
+  --color-surface-solid: #f6efe1; /* table header */
+  --color-surface-hover: rgba(110, 85, 50, 0.08);
+  --color-surface-active: rgba(110, 85, 50, 0.14);
+  --color-border: rgba(90, 68, 38, 0.16);
+  --color-border-strong: rgba(90, 68, 38, 0.3);
+  --color-text: #2a231b;
+  --color-text-muted: #5f5242;
+  --color-text-subtle: #7a6b56;
+  --color-primary: #2a231b; /* primary button, active pill/tab text */
+  --color-primary-hover: #463a2c;
+  --color-primary-text: #fbf7ee;
+  --color-accent: #b4532a; /* brand mark */
+  --color-focus: #b4532a;
+  --color-error: #a8321f;
+  --color-skeleton: rgba(90, 68, 38, 0.11);
+  --color-overlay: #fbf7ee; /* autocomplete dropdown, mobile menu, active tab */
+  --color-input: rgba(255, 252, 245, 0.88);
+
+  /* Shadows */
+  --shadow-card: 0 1px 2px rgba(60, 44, 22, 0.06), 0 10px 30px rgba(60, 44, 22, 0.07);
+  --shadow-overlay: 0 12px 32px rgba(60, 44, 22, 0.16);
+  --shadow-tab: 0 1px 3px rgba(60, 44, 22, 0.14);
 
   /* Typography */
   --font-sans: ui-sans-serif, -apple-system, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif; /* titles */
   --font-size-xs: 0.75rem;
   --font-size-sm: 0.875rem;
   --font-size-md: 1rem;
   --font-size-lg: 1.125rem;
   --font-size-xl: 1.5rem;
-  --font-size-2xl: 2rem;
+  --font-size-2xl: 2.25rem;
   --font-size-display: 3.5rem; /* the big projected PPR number */
   --font-weight-regular: 400;
   --font-weight-medium: 500;
@@ -38,7 +57,7 @@
   --line-height-tight: 1.2;
   --line-height-body: 1.5;
   --line-height-none: 1;
-  --letter-spacing-caps: 0.04em;
+  --letter-spacing-caps: 0.06em;
 
   /* Spacing scale */
   --space-1: 0.25rem;
@@ -65,7 +84,7 @@
   --focus-ring-offset: 2px;
 
   /* Layout */
-  --sidebar-width: 240px;
+  --sidebar-width: 248px;
   --topbar-height: 3.5rem;
   --content-max-width: 720px;
   --page-gutter: var(--space-4);
@@ -75,29 +94,21 @@
   --pill-min-width: 3.5rem;
   --rank-column-width: 3rem;
   --skeleton-line-height: 1rem;
-  /* Media queries can't read variables: the mobile breakpoint is 768px (search "768px"). */
-}
+  --icon-size: 1.125rem;
+  /* Media queries can't read variables: breakpoints are 768px (top bar) and 480px (compact card/table). */
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-bg: #212121;
-    --color-surface: #171717;
-    --color-surface-hover: #2a2a2a;
-    --color-surface-active: #333333;
-    --color-border: #383838;
-    --color-border-strong: #4a4a4a;
-    --color-text: #ececec;
-    --color-text-muted: #b4b4b4;
-    --color-text-subtle: #8a8a8a;
-    --color-primary: #ececec;
-    --color-primary-hover: #d0d0d0;
-    --color-primary-text: #0d0d0d;
-    --color-focus: #60a5fa;
-    --color-error: #f97066;
-    --color-skeleton: #2f2f2f;
-    --color-overlay: #2a2a2a;
-    color-scheme: dark;
-  }
+  /* Player card: team logo watermark + bobblehead sprite */
+  --logo-watermark-size: 17rem;
+  --logo-watermark-opacity: 0.1;
+  --sprite-width: 6rem;
+  --sprite-width-compact: 4.5rem;
+  --sprite-outline: #2a231b;
+  --sprite-shine: #ffffff;
+  --sprite-visor: #1f2633;
+  --sprite-eye: #f4f1e8;
+  --sprite-cleat: #4a4036;
+  --bobble-duration: 2.6s;
+  --bobble-angle: 4deg;
 }
 
 /* ==========================================================================
@@ -116,7 +127,11 @@ body {
 }
 
 body {
-  background: var(--color-bg);
+  min-height: 100vh;
+  background-color: var(--color-bg);
+  background-image: var(--texture-paper-grain), var(--texture-paper-wrinkles);
+  background-blend-mode: multiply;
+  background-attachment: fixed;
   color: var(--color-text);
   font-family: var(--font-sans);
   font-size: var(--font-size-md);
@@ -177,16 +192,35 @@ select {
   flex: 0 0 var(--sidebar-width);
   height: 100vh;
   padding: var(--space-4) var(--space-3);
-  background: var(--color-surface);
+  background: var(--color-sidebar);
   border-right: var(--border-width) solid var(--color-border);
 }
 
 .sidebar-brand {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
-  margin-bottom: var(--space-4);
+  margin-bottom: var(--space-6);
   font-weight: var(--font-weight-semibold);
   text-decoration: none;
+}
+
+.sidebar-brand-mark {
+  width: var(--space-4);
+  height: var(--space-4);
+  background: var(--color-accent);
+  border-radius: calc(var(--radius-sm) / 2);
+  box-shadow: inset calc(var(--space-1) * -1) calc(var(--space-1) * -1) 0 rgba(0, 0, 0, 0.18);
+}
+
+.sidebar-heading {
+  padding: 0 var(--space-3) var(--space-2);
+  color: var(--color-text-subtle);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  text-transform: uppercase;
+  letter-spacing: var(--letter-spacing-caps);
 }
 
 .sidebar-toggle {
@@ -203,7 +237,9 @@ select {
 }
 
 .nav-link {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
   color: var(--color-text-muted);
@@ -220,6 +256,17 @@ select {
   background: var(--color-surface-active);
   color: var(--color-text);
   font-weight: var(--font-weight-medium);
+}
+
+.tool-icon {
+  flex: none;
+  width: var(--icon-size);
+  height: var(--icon-size);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .main {
@@ -249,6 +296,7 @@ select {
     width: 100%;
     height: var(--topbar-height);
     padding: 0 var(--page-gutter);
+    background: var(--color-overlay);
     border-right: none;
     border-bottom: var(--border-width) solid var(--color-border);
   }
@@ -264,7 +312,7 @@ select {
     height: var(--control-height);
     padding: 0 var(--space-3);
     background: transparent;
-    border: var(--border-width) solid var(--color-border);
+    border: var(--border-width) solid var(--color-border-strong);
     border-radius: var(--radius-sm);
     font-size: var(--font-size-sm);
     cursor: pointer;
@@ -280,9 +328,10 @@ select {
     top: var(--topbar-height);
     left: 0;
     right: 0;
-    padding: var(--space-2) var(--page-gutter) var(--space-4);
+    padding: var(--space-3) var(--page-gutter) var(--space-4);
     background: var(--color-overlay);
     border-bottom: var(--border-width) solid var(--color-border);
+    box-shadow: var(--shadow-overlay);
   }
 
   .content {
@@ -299,6 +348,7 @@ select {
 }
 
 .page-title {
+  font-family: var(--font-display);
   font-size: var(--font-size-2xl);
   font-weight: var(--font-weight-semibold);
   line-height: var(--line-height-tight);
@@ -315,7 +365,7 @@ select {
 .select {
   height: var(--control-height);
   padding: 0 var(--space-8) 0 var(--space-4);
-  background: var(--color-bg);
+  background: var(--color-input);
   border: var(--border-width) solid var(--color-border-strong);
   border-radius: var(--radius-pill);
   font-size: var(--font-size-sm);
@@ -356,7 +406,7 @@ select {
   height: var(--control-height);
   min-width: var(--pill-min-width);
   padding: 0 var(--space-4);
-  background: var(--color-bg);
+  background: var(--color-input);
   border: var(--border-width) solid var(--color-border-strong);
   border-radius: var(--radius-pill);
   font-size: var(--font-size-sm);
@@ -379,7 +429,7 @@ select {
   align-items: baseline;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-4);
-  background: var(--color-bg);
+  background: var(--color-input);
   border: var(--border-width) solid var(--color-border-strong);
   border-radius: var(--radius-pill);
   font-size: var(--font-size-sm);
@@ -393,6 +443,39 @@ select {
 .chip-meta {
   color: var(--color-text-subtle);
   font-size: var(--font-size-xs);
+}
+
+/* Segmented tabs (Power Rankings: This Week / Season) */
+.tabs {
+  display: flex;
+  width: fit-content;
+  gap: var(--space-1);
+  margin: 0 auto var(--space-6);
+  padding: var(--space-1);
+  background: var(--color-surface-active);
+  border-radius: var(--radius-pill);
+}
+
+.tab {
+  height: calc(var(--control-height) - var(--space-2));
+  padding: 0 var(--space-5);
+  background: transparent;
+  color: var(--color-text-muted);
+  border: none;
+  border-radius: var(--radius-pill);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--color-text);
+}
+
+.tab[aria-selected="true"] {
+  background: var(--color-overlay);
+  color: var(--color-primary);
+  box-shadow: var(--shadow-tab);
 }
 
 /* ==========================================================================
@@ -414,9 +497,10 @@ select {
   width: 100%;
   height: var(--search-height);
   padding: 0 var(--space-6);
-  background: var(--color-bg);
+  background: var(--color-input);
   border: var(--border-width) solid var(--color-border-strong);
   border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-card);
   font-size: var(--font-size-md);
 }
 
@@ -442,6 +526,7 @@ select {
   background: var(--color-overlay);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-overlay);
 }
 
 .search-option {
@@ -491,6 +576,7 @@ select {
 
 .status {
   padding: var(--space-8) var(--space-6);
+  background: var(--color-surface);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-lg);
   text-align: center;
@@ -528,17 +614,24 @@ select {
 /* Sized to match the loaded content so nothing shifts when it arrives. */
 .skeleton-title {
   width: calc(var(--space-16) * 3);
+  max-width: 100%;
   height: calc(var(--font-size-xl) * var(--line-height-tight));
 }
 
 .skeleton-line {
   width: calc(var(--space-16) * 2);
+  max-width: 100%;
   margin-top: var(--space-2);
 }
 
 .skeleton-number {
   width: calc(var(--space-16) * 1.5);
   height: var(--font-size-display);
+}
+
+.skeleton-sprite {
+  width: var(--sprite-width);
+  height: calc(var(--sprite-width) * 29 / 24); /* the sprite grid is 24 x 29 */
 }
 
 .skeleton-label {
@@ -558,21 +651,57 @@ select {
    ========================================================================== */
 .card {
   padding: var(--space-6);
+  background: var(--color-surface);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+/* The player card stacks: watermark logo at the back, content on top. */
+.card-player {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.card-watermark {
+  position: absolute;
+  z-index: -1;
+  top: 50%;
+  left: 50%;
+  width: var(--logo-watermark-size);
+  height: var(--logo-watermark-size);
+  object-fit: contain;
+  opacity: var(--logo-watermark-opacity);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  user-select: none;
 }
 
 .card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: var(--space-4);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "sprite info ppr";
+  align-items: center;
+  gap: var(--space-5);
+}
+
+.card-sprite {
+  grid-area: sprite;
+  line-height: 0;
+}
+
+.card-info {
+  grid-area: info;
+  min-width: 0;
 }
 
 .card-name {
+  font-family: var(--font-display);
   font-size: var(--font-size-xl);
   font-weight: var(--font-weight-semibold);
   line-height: var(--line-height-tight);
+  overflow-wrap: anywhere;
 }
 
 .card-meta {
@@ -582,6 +711,7 @@ select {
 }
 
 .card-ppr {
+  grid-area: ppr;
   text-align: right;
 }
 
@@ -632,6 +762,61 @@ select {
   font-size: var(--font-size-xs);
 }
 
+@media (max-width: 480px) {
+  .card {
+    padding: var(--space-5);
+  }
+
+  /* Sprite and number side by side, name and details underneath. */
+  .card-header {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "sprite ppr"
+      "info info";
+    gap: var(--space-4);
+  }
+
+  .bobblehead,
+  .skeleton-sprite {
+    width: var(--sprite-width-compact);
+    height: calc(var(--sprite-width-compact) * 29 / 24);
+  }
+}
+
+/* ==========================================================================
+   Bobblehead sprite
+   ========================================================================== */
+.bobblehead {
+  display: block;
+  width: var(--sprite-width);
+  height: auto;
+  overflow: visible;
+  image-rendering: pixelated;
+}
+
+/* The head wobbles around the neck; the body stays put. */
+.bobblehead-head {
+  transform-box: view-box;
+  transform-origin: 12px 16.5px;
+  animation: bobble var(--bobble-duration) ease-in-out infinite;
+}
+
+@keyframes bobble {
+  0%,
+  100% {
+    transform: rotate(calc(var(--bobble-angle) * -1));
+  }
+  50% {
+    transform: rotate(var(--bobble-angle));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bobblehead-head {
+    animation: none;
+  }
+}
+
 /* ==========================================================================
    Rankings
    ========================================================================== */
@@ -645,8 +830,10 @@ select {
 }
 
 .table-wrap {
+  background: var(--color-surface);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
   overflow: hidden;
 }
 
@@ -668,8 +855,12 @@ select {
   border-bottom: none;
 }
 
+.table tbody tr:hover td {
+  background: var(--color-surface-hover);
+}
+
 .table th {
-  background: var(--color-surface);
+  background: var(--color-surface-solid);
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-medium);
@@ -703,6 +894,17 @@ select {
   display: none;
   color: var(--color-text-subtle);
   font-size: var(--font-size-xs);
+}
+
+/* A small swatch of the team's primary color next to its abbreviation. */
+.team-swatch {
+  display: inline-block;
+  width: var(--space-2);
+  height: var(--space-2);
+  margin-right: var(--space-2);
+  border-radius: 2px;
+  vertical-align: middle;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15);
 }
 
 @media (max-width: 480px) {

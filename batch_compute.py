@@ -242,7 +242,10 @@ def database_engine() -> sa.Engine:
     # SQLAlchemy only accepts the postgresql:// spelling.
     if url.startswith("postgres://"):
         url = "postgresql://" + url[len("postgres://"):]
-    return sa.create_engine(url)
+    # The up-front connectivity check opens a pooled connection, then the projections take
+    # minutes to compute; Neon drops idle connections in that time. pre_ping tests the pooled
+    # connection before the write and reconnects if it was closed.
+    return sa.create_engine(url, pool_pre_ping=True)
 
 
 def write_rows(engine: sa.Engine, rows: list[dict], weeks: list[int], replace_weeks: bool) -> None:

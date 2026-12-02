@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { RankedProjection } from "@/lib/api";
+import { getTeam } from "@/lib/teams";
 
 interface Props {
   rows: RankedProjection[] | null; // null renders a skeleton
@@ -56,7 +57,10 @@ export default function RankingsTable({ rows, skeletonRows = 25 }: Props) {
                     </Link>
                     <span className="table-player-team">{row.player.team}</span>
                   </td>
-                  <td className="col-team">{row.player.team}</td>
+                  <td className="col-team">
+                    <span className="team-swatch" style={{ background: getTeam(row.player.team).primary }} aria-hidden="true" />
+                    {row.player.team}
+                  </td>
                   <td>{row.opponent}</td>
                   <td className="num col-ppr tabular">{row.projected_ppr.toFixed(1)}</td>
                 </tr>

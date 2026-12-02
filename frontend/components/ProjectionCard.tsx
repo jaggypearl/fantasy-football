@@ -1,4 +1,26 @@
+"use client";
+
+import { useState } from "react";
+import Bobblehead from "@/components/Bobblehead";
 import type { PlayerProjection, Stats } from "@/lib/api";
+import { getTeam, isKnownTeam, type TeamInfo } from "@/lib/teams";
+
+// The team logo, faint behind the card. Decorative only; hidden if the image can't load.
+function TeamWatermark({ team }: { team: TeamInfo }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  if (!team.logo || failed === team.logo) return null;
+  return (
+    // A plain <img>: it's a decorative remote image, so next/image's optimizer isn't needed.
+    <img
+      className="card-watermark"
+      src={team.logo}
+      alt=""
+      aria-hidden="true"
+      decoding="async"
+      onError={() => setFailed(team.logo)}
+    />
+  );
+}
 
 // Display order and labels. Keyed by Stats so a renamed API field fails the build here.
 const STAT_LABELS: Record<keyof Stats, string> = {
@@ -24,14 +46,19 @@ function formatStat(key: keyof Stats, value: number): string {
 export default function ProjectionCard({ projection }: { projection: PlayerProjection }) {
   const { player, week, opponent, projected_ppr, stats } = projection;
   const rows = (Object.keys(STAT_LABELS) as (keyof Stats)[]).filter((key) => stats[key] !== null);
+  const team = getTeam(player.team);
 
   return (
-    <article className="card" aria-label={`${player.player_name} projection`}>
+    <article className="card card-player" aria-label={`${player.player_name} projection`}>
+      <TeamWatermark team={team} />
       <div className="card-header">
-        <div>
+        <div className="card-sprite">
+          <Bobblehead team={team} />
+        </div>
+        <div className="card-info">
           <h2 className="card-name">{player.player_name}</h2>
           <p className="card-meta">
-            {player.position} · {player.team}
+            {player.position} · {isKnownTeam(player.team) ? team.name : player.team}
           </p>
           <p className="card-meta">
             Week {week} · vs {opponent}
@@ -58,9 +85,12 @@ export default function ProjectionCard({ projection }: { projection: PlayerProje
 
 export function ProjectionCardSkeleton() {
   return (
-    <div className="card" aria-busy="true" aria-label="Loading projection">
+    <div className="card card-player" aria-busy="true" aria-label="Loading projection">
       <div className="card-header">
-        <div>
+        <div className="card-sprite">
+          <span className="skeleton skeleton-sprite" />
+        </div>
+        <div className="card-info">
           <span className="skeleton skeleton-title" />
           <span className="skeleton skeleton-line" />
           <span className="skeleton skeleton-line" />
