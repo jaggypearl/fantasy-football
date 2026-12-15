@@ -142,6 +142,28 @@ export interface TrackRecord {
   last_week: { week: number | null; beat: Miss[]; fell_short: Miss[] };
 }
 
+export interface BoardRow {
+  player: Player;
+  opponent: string;
+  projected_ppr: number;
+  season_average: number | null; // PPR per game before this week
+  season_games: number;
+  gap: number | null; // projected minus season average
+  gap_score: number | null; // the gap in units of the position's typical miss
+  range: Range | null;
+  matchup: Matchup | null;
+}
+
+export interface Board {
+  week: number;
+  position: Position | null;
+  leaders: BoardRow[];
+  above_average: BoardRow[];
+  below_average: BoardRow[];
+  ceilings: BoardRow[];
+  soft_matchups: BoardRow[];
+}
+
 export interface Miss {
   player: Player;
   opponent: string;
@@ -278,4 +300,8 @@ export function getComparison(playerIds: string[], week?: number, signal?: Abort
 
 export function getTrackRecord(signal?: AbortSignal): Promise<TrackRecord> {
   return get<TrackRecord>("/accuracy", {}, signal);
+}
+
+export function getBoard(week?: number, position?: Position | null, signal?: AbortSignal): Promise<Board> {
+  return get<Board>("/projections/board", { week, position }, signal);
 }

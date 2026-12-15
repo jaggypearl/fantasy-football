@@ -1964,3 +1964,161 @@ a:focus-visible .bobblehead-still .bobblehead-head {
   color: var(--color-text-muted);
   font-size: var(--font-size-lg);
 }
+
+/* ==========================================================================
+   Week board (lookup page, before a player is picked)
+   ========================================================================== */
+.board {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.recent .section-label {
+  margin-bottom: var(--space-2);
+}
+
+.recent .picked {
+  margin: 0;
+}
+
+.chip-quiet {
+  background: transparent;
+  border-style: dashed;
+  color: var(--color-text-subtle);
+}
+
+.board-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.board-head .section-label {
+  margin: 0;
+}
+
+.segmented-sm .segmented-item {
+  min-width: 2.75rem;
+  height: 1.75rem;
+  font-size: var(--font-size-xs);
+}
+
+.board-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.board-panel {
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+.board-title {
+  font-size: var(--font-size-lg);
+  font-stretch: var(--font-stretch-condensed);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: var(--letter-spacing-display);
+  line-height: var(--line-height-tight);
+  text-transform: uppercase;
+}
+
+.board-blurb {
+  margin-top: var(--space-1);
+  color: var(--color-text-subtle);
+  font-size: var(--font-size-xs);
+}
+
+.board-list {
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.board-list > li {
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.board-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 3rem;
+  padding: var(--space-2) var(--space-1);
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+li.board-row {
+  cursor: default;
+}
+
+button.board-row:hover {
+  background: var(--color-surface-hover);
+}
+
+button.board-row:hover .bobblehead-still .bobblehead-head,
+button.board-row:focus-visible .bobblehead-still .bobblehead-head {
+  animation-play-state: running;
+}
+
+.board-who {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.board-name {
+  overflow: hidden;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-meta {
+  color: var(--color-text-subtle);
+  font-size: var(--font-size-xs);
+}
+
+.board-numbers {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex: none;
+}
+
+.board-value {
+  font-size: var(--font-size-lg);
+  font-stretch: var(--font-stretch-condensed);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-tight);
+}
+
+.board-detail {
+  color: var(--color-text-subtle);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+
+.board-empty {
+  padding: var(--space-4) 0;
+  color: var(--color-text-subtle);
+  font-size: var(--font-size-sm);
+}
+
+@media (max-width: 640px) {
+  .board-grid {
+    grid-template-columns: 1fr;
+  }
+}

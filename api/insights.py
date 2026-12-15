@@ -413,3 +413,84 @@ def track_record() -> dict:
             "fell_short": [miss(r) for r in by_difference[:MISSES_SHOWN]],
         },
     }
+
+
+# ---------------------------------------------------------------------------
+# Weekly board (the lookup page before a player is picked)
+# ---------------------------------------------------------------------------
+
+BOARD_SIZE = 5
+BOARD_MIN_PROJECTED = 8.0  # below this a player is rarely a start, so he is left off the lists
+BOARD_MIN_GAMES = 3  # games played before the week, for a season average worth comparing to
+BOARD_SOFT_MATCHUP_RANK = 6  # top six defenses in PPR allowed to the position
+BOARD_PER_POSITION = 2  # with every position shown, no list is all quarterbacks
+
+
+def _typical_miss(snap: Snapshot) -> dict[str, float]:
+    """Mean absolute miss per position, the yardstick for how unusual a gap is at that position."""
+    misses: dict[str, list[float]] = {}
+    for row in snap.graded:
+        misses.setdefault(row["position"], []).append(abs(row["actual"] - row["projected_ppr"]))
+    return {position: mean(values) or 1.0 for position, values in misses.items()}
+
+
+def _pick(rows: list[dict], key, position: str | None) -> list[dict]:
+    """The top BOARD_SIZE rows by key, at most BOARD_PER_POSITION per position when showing every position."""
+    picked, counts = [], {}
+    for row in sorted(rows, key=key):
+        p = row["player"]["position"]
+        if position is None and counts.get(p, 0) >= BOARD_PER_POSITION:
+            continue
+        counts[p] = counts.get(p, 0) + 1
+        picked.append(row)
+        if len(picked) == BOARD_SIZE:
+            break
+    return picked
+
+
+def week_board(week: int, position: str | None) -> dict:
+    snap = snapshot()
+    typical = _typical_miss(snap)
+
+    earlier: dict[str, list[float]] = {}
+    for (pid, played_week), row in snap.actuals.items():
+        if played_week < week:
+            earlier.setdefault(pid, []).append(row["fantasy_points_ppr"])
+
+    rows = []
+    for row in snap.projections:
+        if row["week"] != week or (position and row["position"] != position):
+            continue
+        history_ppr = earlier.get(row["player_id"], [])
+        average = mean(history_ppr) if len(history_ppr) >= BOARD_MIN_GAMES else None
+        gap = row["projected_ppr"] - average if average is not None else None
+        rows.append({
+            "player": {k: row[k] for k in ("player_id", "player_name", "position", "team")},
+            "opponent": row["opponent"],
+            "projected_ppr": round(row["projected_ppr"], 1),
+            "season_average": round(average, 1) if average is not None else None,
+            "season_games": len(history_ppr),
+            "gap": round(gap, 1) if gap is not None else None,
+            # The gap in units of this position's typical miss: +1 means "one normal miss above his average".
+            "gap_score": round(gap / typical.get(row["position"], 1.0), 2) if gap is not None else None,
+            "range": projection_range(row["position"], row["projected_ppr"]),
+            "matchup": matchup(row["opponent"], row["position"]),
+        })
+
+    startable = [r for r in rows if r["projected_ppr"] >= BOARD_MIN_PROJECTED]
+    compared = [r for r in startable if r["gap_score"] is not None]
+    leaders = {}
+    for r in sorted(rows, key=lambda r: -r["projected_ppr"]):
+        leaders.setdefault(r["player"]["position"], r)
+
+    return {
+        "week": week,
+        "position": position,
+        "leaders": [leaders[p] for p in ("QB", "RB", "WR", "TE") if p in leaders],
+        "above_average": _pick([r for r in compared if r["gap"] > 0], lambda r: -r["gap_score"], position),
+        "below_average": _pick([r for r in compared if r["gap"] < 0], lambda r: r["gap_score"], position),
+        "ceilings": _pick([r for r in startable if r["range"]], lambda r: -r["range"]["ceiling"], position),
+        "soft_matchups": _pick(
+            [r for r in startable if r["matchup"] and r["matchup"]["rank"] <= BOARD_SOFT_MATCHUP_RANK],
+            lambda r: -r["projected_ppr"], position),
+    }

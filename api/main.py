@@ -449,3 +449,36 @@ def accuracy():
     """How the published projections have done: each finished week's last pre-kickoff projection
     against the real PPR, by week and position, next to a naive baseline (the player's average so far)."""
     return insights.track_record()
+
+
+class BoardRow(BaseModel):
+    player: Player
+    opponent: str
+    projected_ppr: float
+    season_average: float | None  # PPR per game in games before this week
+    season_games: int
+    gap: float | None  # projected minus season average
+    gap_score: float | None  # gap divided by the position's typical miss
+    range: Range | None
+    matchup: Matchup | None
+
+
+class BoardResponse(BaseModel):
+    week: int
+    position: str | None
+    leaders: list[BoardRow]
+    above_average: list[BoardRow]
+    below_average: list[BoardRow]
+    ceilings: list[BoardRow]
+    soft_matchups: list[BoardRow]
+
+
+@app.get("/projections/board", response_model=BoardResponse, responses=ERRORS, tags=["projections"])
+def week_board(
+    week: int | None = WeekParam,
+    position: Literal["QB", "RB", "WR", "TE"] | None = Query(None, description="Only this position."),
+):
+    """A week at a glance: the top projection at each position, the players the model sees furthest above
+    and below their season average, the highest ceilings, and strong projections in soft matchups."""
+    week = _week_or_default(week, db.available_weeks())
+    return insights.week_board(week, position)
