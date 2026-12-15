@@ -3,16 +3,26 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useRef } from "react";
 import RankingsTable from "@/components/RankingsTable";
+import SeasonTable from "@/components/SeasonTable";
 import StatusMessage, { RequestError } from "@/components/StatusMessage";
 import WeekSelect from "@/components/WeekSelect";
-import { ApiError, POSITIONS, getRankings, getWeeks, isPosition, type Position } from "@/lib/api";
+import {
+  ApiError,
+  POSITIONS,
+  SEASON,
+  getRankings,
+  getSeasonRankings,
+  getWeeks,
+  isPosition,
+  type Position,
+} from "@/lib/api";
 import { parseWeek } from "@/lib/params";
 import { useRequest } from "@/lib/useRequest";
 
 const LIMIT = 20;
 
 const TABS = [
-  { id: "week", label: "This Week" },
+  { id: "week", label: "This week" },
   { id: "season", label: "Season" },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
@@ -40,8 +50,11 @@ export default function RankingsView() {
   return (
     <>
       <header className="page-header">
-        <h1 className="page-title">Power Rankings</h1>
-        <p className="page-subtitle">The top {LIMIT} at each position by projected PPR.</p>
+        <p className="page-eyebrow">{SEASON} season</p>
+        <h1 className="page-title">Power rankings</h1>
+        <p className="page-subtitle">
+          The top {LIMIT} at each position by projected PPR, grouped into tiers where the projections bunch up.
+        </p>
       </header>
 
       <Tabs active={tab} onChange={(t) => navigate({ tab: t })} />
@@ -50,10 +63,7 @@ export default function RankingsView() {
         {tab === "week" ? (
           <WeeklyRankings position={position} urlWeek={urlWeek} navigate={navigate} />
         ) : (
-          <StatusMessage
-            title="Season rankings are coming soon"
-            body="Rest-of-season totals for every position will live here."
-          />
+          <SeasonRankings position={position} navigate={navigate} />
         )}
       </div>
     </>
@@ -123,19 +133,7 @@ function WeeklyRankings({ position, urlWeek, navigate }: WeeklyProps) {
   return (
     <>
       <div className="rankings-controls">
-        <div className="pill-group" role="group" aria-label="Position">
-          {POSITIONS.map((p) => (
-            <button
-              key={p}
-              type="button"
-              className="pill"
-              aria-pressed={p === position}
-              onClick={() => navigate({ position: p, week })}
-            >
-              {p}
-            </button>
-          ))}
-        </div>
+        <PositionPicker position={position} onChange={(p) => navigate({ position: p, week })} />
         <WeekSelect weeks={weeksData?.weeks ?? null} value={week} onChange={(w) => navigate({ week: w })} />
       </div>
 
@@ -149,7 +147,68 @@ function WeeklyRankings({ position, urlWeek, navigate }: WeeklyProps) {
         ) : error ? (
           <RequestError error={error} onRetry={retry} />
         ) : (
-          <RankingsTable rows={data?.rankings ?? null} skeletonRows={LIMIT} />
+          <>
+            <RankingsTable rows={data?.rankings ?? null} skeletonRows={LIMIT} />
+            <p className="table-note">
+              Matchup is where the opponent ranks in PPR allowed per game to the position this season (1st allows the
+              most). Floor and ceiling bound the middle 80% of how the model&apos;s similar projections turned out.
+            </p>
+          </>
+        )}
+      </section>
+    </>
+  );
+}
+
+function PositionPicker({ position, onChange }: { position: Position; onChange: (p: Position) => void }) {
+  return (
+    <div className="segmented" role="group" aria-label="Position">
+      {POSITIONS.map((p) => (
+        <button
+          key={p}
+          type="button"
+          className="segmented-item"
+          aria-pressed={p === position}
+          onClick={() => onChange(p)}
+        >
+          {p}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function SeasonRankings({
+  position,
+  navigate,
+}: {
+  position: Position;
+  navigate: (next: { position?: Position }) => void;
+}) {
+  const season = useRequest(`season:${position}`, (signal) => getSeasonRankings(position, LIMIT, signal));
+  const data = season.state.status === "success" ? season.state.data : null;
+
+  return (
+    <>
+      <div className="rankings-controls">
+        <PositionPicker position={position} onChange={(p) => navigate({ position: p })} />
+        {data && (
+          <p className="controls-note">
+            Weeks {data.from_week}–{data.to_week}
+          </p>
+        )}
+      </div>
+      <section aria-live="polite">
+        {season.state.status === "error" ? (
+          <RequestError error={season.state.error} onRetry={season.retry} />
+        ) : (
+          <>
+            <SeasonTable rows={data?.rankings ?? null} skeletonRows={LIMIT} />
+            <p className="table-note">
+              Rest of season adds up each player&apos;s weekly projections from the upcoming week on, so a bye or a
+              missing week counts as zero. So far /g is actual PPR per game played this season.
+            </p>
+          </>
         )}
       </section>
     </>

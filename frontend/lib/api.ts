@@ -2,6 +2,9 @@
 
 const BASE_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/+$/, "");
 
+// The season every projection belongs to (the API serves one season).
+export const SEASON = 2026;
+
 export const POSITIONS = ["QB", "RB", "WR", "TE"] as const;
 export type Position = (typeof POSITIONS)[number];
 
@@ -30,6 +33,23 @@ export interface Stats {
   receiving_tds: number | null;
 }
 
+// The middle 80% (coverage) of how the model's past projections of this size, at this position, turned out.
+export interface Range {
+  floor: number;
+  ceiling: number;
+  coverage: number;
+}
+
+// Season-to-date PPR the opponent allows per game to this position; rank 1 = allows the most.
+export interface Matchup {
+  opponent: string;
+  position: Position;
+  ppr_allowed_per_game: number;
+  rank: number;
+  of: number;
+  games: number;
+}
+
 export interface Projection {
   player: Player;
   week: number;
@@ -37,12 +57,23 @@ export interface Projection {
   projected_ppr: number;
   stats: Stats;
   computed_at: string;
+  range: Range | null;
+  matchup: Matchup | null;
+}
+
+export interface HistoryWeek {
+  week: number;
+  opponent: string | null;
+  projected_ppr: number | null; // null for weeks before projections were published
+  actual_ppr: number | null;
+  status: "played" | "did_not_play" | "upcoming";
 }
 
 export interface PlayerProjection extends Projection {
   resolved: { query: string; matched_by: "player_id" | "exact" | "nickname" | "last_name" };
   // Weeks this player has projections for; a missing week is usually a bye.
   available_weeks: number[];
+  history: HistoryWeek[];
 }
 
 export interface RankedProjection extends Projection {
@@ -55,6 +86,108 @@ export interface Rankings {
   limit: number;
   count: number;
   rankings: RankedProjection[];
+}
+
+export interface SeasonRow {
+  rank: number;
+  player: Player;
+  projected_ppr: number; // summed over the remaining weeks
+  games: number;
+  per_game: number;
+  season_games: number;
+  season_ppr_per_game: number | null;
+}
+
+export interface SeasonRankings {
+  position: Position;
+  from_week: number;
+  to_week: number;
+  count: number;
+  rankings: SeasonRow[];
+}
+
+export interface CompareEntry {
+  player: Player;
+  projection: Projection | null; // null on a bye
+  chance_to_score_most: number | null;
+}
+
+export interface Comparison {
+  week: number;
+  players: CompareEntry[];
+}
+
+interface Summary {
+  n: number;
+  mae: number | null;
+  bias: number | null; // positive: players beat their projections on average
+}
+
+export interface TrackRecord {
+  weeks: number[];
+  overall: Summary & {
+    correlation: number | null;
+    did_not_play: number;
+    baseline: { n: number; model_mae: number | null; baseline_mae: number | null };
+    range: { coverage_target: number; n: number; hit_rate: number | null };
+  };
+  test_2025: { season: number; mae: number; by_position: Record<Position, number> } | null;
+  by_position: (Summary & { position: Position })[];
+  by_week: (Summary & {
+    week: number;
+    baseline_mae: number | null;
+    range_hit_rate: number | null;
+    days_before_kickoff: number | null;
+  })[];
+  last_week: { week: number | null; beat: Miss[]; fell_short: Miss[] };
+}
+
+export interface LeaderRow {
+  player: Player;
+  opponent: string;
+  projected_ppr: number;
+  range: Range | null;
+}
+
+export interface RecapLine {
+  player: Player;
+  opponent: string;
+  actual_ppr: number;
+  projected_ppr: number | null; // null when no projection was published for that week
+}
+
+export interface Recap {
+  week: number;
+  positions: { position: Position; top: RecapLine[]; bust: RecapLine | null }[];
+}
+
+export interface Board {
+  week: number;
+  leaders: LeaderRow[];
+  recap: Recap | null; // the last played week
+}
+
+export interface MatchupGame {
+  team: string; // the offense
+  opponent: string; // the defense
+  ppr_allowed_per_game: number;
+  rank: number;
+  of: number;
+  games: number;
+  players: { player: Player; opponent: string; projected_ppr: number }[];
+}
+
+export interface Matchups {
+  week: number;
+  positions: { position: Position; league_average: number; matchups: MatchupGame[] }[];
+}
+
+export interface Miss {
+  player: Player;
+  opponent: string;
+  projected_ppr: number;
+  actual_ppr: number;
+  difference: number;
 }
 
 export interface Weeks {
@@ -108,12 +241,16 @@ export function isAbort(error: unknown): boolean {
   return error instanceof DOMException && error.name === "AbortError";
 }
 
-type Params = Record<string, string | number | undefined | null>;
+type Value = string | number | undefined | null;
+type Params = Record<string, Value | Value[]>;
 
 async function get<T>(path: string, params: Params = {}, signal?: AbortSignal): Promise<T> {
   const query = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
+  for (const [key, raw] of Object.entries(params)) {
+    // An array repeats the key (?player_id=a&player_id=b), which is how FastAPI reads list parameters.
+    for (const value of Array.isArray(raw) ? raw : [raw]) {
+      if (value !== undefined && value !== null && value !== "") query.append(key, String(value));
+    }
   }
   const qs = query.toString();
   const url = `${BASE_URL}${path}${qs ? `?${qs}` : ""}`;
@@ -169,4 +306,24 @@ export function getRankings(
   signal?: AbortSignal,
 ): Promise<Rankings> {
   return get<Rankings>("/projections/rankings", { position, week, limit }, signal);
+}
+
+export function getSeasonRankings(position: Position, limit = 25, signal?: AbortSignal): Promise<SeasonRankings> {
+  return get<SeasonRankings>("/projections/season", { position, limit }, signal);
+}
+
+export function getComparison(playerIds: string[], week?: number, signal?: AbortSignal): Promise<Comparison> {
+  return get<Comparison>("/projections/compare", { player_id: playerIds, week }, signal);
+}
+
+export function getTrackRecord(signal?: AbortSignal): Promise<TrackRecord> {
+  return get<TrackRecord>("/accuracy", {}, signal);
+}
+
+export function getBoard(week?: number, signal?: AbortSignal): Promise<Board> {
+  return get<Board>("/projections/board", { week }, signal);
+}
+
+export function getMatchups(week?: number, signal?: AbortSignal): Promise<Matchups> {
+  return get<Matchups>("/matchups", { week }, signal);
 }

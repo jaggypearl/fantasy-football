@@ -1,4 +1,8 @@
-"""Read-only JSON API over the precomputed `projections` table.
+"""Read-only JSON API over the precomputed `projections` table, graded against `actuals`.
+
+batch_compute.py fills `projections`; publish_actuals.py fills `actuals` (box score lines),
+which api/insights.py uses for floor/ceiling ranges, matchups, game logs, start/sit odds,
+rest-of-season totals and the /accuracy track record.
 
     python -m uvicorn api.main:app --reload                      # local, http://127.0.0.1:8000/docs
     uvicorn api.main:app --host 0.0.0.0 --port $PORT              # deployed
@@ -25,7 +29,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from api import db, names
+from api import db, insights, names
 
 POSITIONS = ("QB", "RB", "WR", "TE")
 FIRST_WEEK, LAST_WEEK = 1, 18
@@ -123,6 +127,21 @@ class Stats(BaseModel):
     receiving_tds: float | None
 
 
+class Range(BaseModel):
+    floor: float
+    ceiling: float
+    coverage: float  # share of similar past projections whose result landed inside
+
+
+class Matchup(BaseModel):
+    opponent: str
+    position: str
+    ppr_allowed_per_game: float
+    rank: int  # 1 = the defense that has allowed the most PPR per game to this position
+    of: int
+    games: int
+
+
 class Projection(BaseModel):
     player: Player
     week: int
@@ -130,6 +149,16 @@ class Projection(BaseModel):
     projected_ppr: float
     stats: Stats
     computed_at: datetime
+    range: Range | None
+    matchup: Matchup | None
+
+
+class HistoryWeek(BaseModel):
+    week: int
+    opponent: str | None
+    projected_ppr: float | None
+    actual_ppr: float | None
+    status: Literal["played", "did_not_play", "upcoming"]
 
 
 class Resolved(BaseModel):
@@ -140,6 +169,36 @@ class Resolved(BaseModel):
 class PlayerProjectionResponse(Projection):
     resolved: Resolved
     available_weeks: list[int]
+    history: list[HistoryWeek]
+
+
+class SeasonRow(BaseModel):
+    rank: int
+    player: Player
+    projected_ppr: float
+    games: int
+    per_game: float
+    season_games: int
+    season_ppr_per_game: float | None
+
+
+class SeasonResponse(BaseModel):
+    position: str
+    from_week: int
+    to_week: int
+    count: int
+    rankings: list[SeasonRow]
+
+
+class CompareEntry(BaseModel):
+    player: Player
+    projection: Projection | None  # null when the player has no projection that week (usually a bye)
+    chance_to_score_most: float | None
+
+
+class CompareResponse(BaseModel):
+    week: int
+    players: list[CompareEntry]
 
 
 class RankedProjection(Projection):
@@ -189,6 +248,8 @@ def _projection(row: dict) -> dict:
         "projected_ppr": _round(row["projected_ppr"]),
         "stats": {column: _round(row[column]) for column in db.STAT_COLUMNS},
         "computed_at": row["computed_at"],
+        "range": insights.projection_range(row["position"], row["projected_ppr"]),
+        "matchup": insights.matchup(row["opponent"], row["position"]),
     }
 
 
@@ -319,7 +380,7 @@ def player_projection(
 
     row = next(row for row in rows if row["week"] == week)
     return {**_projection(row), "resolved": {"query": query, "matched_by": matched_by},
-            "available_weeks": player_weeks}
+            "available_weeks": player_weeks, "history": insights.history(player_id)}
 
 
 @app.get("/projections/rankings", response_model=RankingsResponse, responses=ERRORS,
@@ -334,3 +395,131 @@ def position_rankings(
     rows = db.rankings(position, week, limit)
     rankings = [{**_projection(row), "rank": rank} for rank, row in enumerate(rows, start=1)]
     return {"position": position, "week": week, "limit": limit, "count": len(rankings), "rankings": rankings}
+
+
+@app.get("/projections/season", response_model=SeasonResponse, responses=ERRORS, tags=["projections"])
+def season_rankings(
+    position: Literal["QB", "RB", "WR", "TE"] = Query(..., description="QB, RB, WR or TE."),
+    limit: int = Query(25, ge=1, le=MAX_LIMIT, description=f"How many players, 1-{MAX_LIMIT}."),
+):
+    """Rest-of-season totals: each player's projected PPR summed over the upcoming week and every week after."""
+    weeks = db.available_weeks()
+    start = default_week(weeks)
+    if start is None:
+        raise ApiError(404, "no_projections", "No projections have been computed yet.")
+    rows = insights.rest_of_season(position, start, limit)
+    return {"position": position, "from_week": start, "to_week": weeks[-1], "count": len(rows), "rankings": rows}
+
+
+@app.get("/projections/compare", response_model=CompareResponse, responses=ERRORS, tags=["projections"])
+def compare(
+    player_id: list[str] = Query(..., min_length=2, max_length=4, description="Two to four GSIS ids."),
+    week: int | None = WeekParam,
+):
+    """Start/sit: several players' projections for one week, and how often each scores the most.
+
+    The odds come from sampling the model's own past misses on projections of a similar size
+    at each player's position.
+    """
+    if len(set(player_id)) != len(player_id):
+        raise ApiError(400, "invalid_parameter", "Each player_id may appear once.")
+    week = _week_or_default(week, db.available_weeks())
+
+    entries, contenders = [], []
+    for pid in player_id:
+        rows = db.player_week_rows(pid)
+        if not rows:
+            raise ApiError(404, "player_not_found", f"No projections for player_id '{pid}'.", {"player_id": pid})
+        row = next((r for r in rows if r["week"] == week), None)
+        latest = rows[-1]
+        entries.append({"player": {k: latest[k] for k in ("player_id", "player_name", "position", "team")},
+                        "projection": _projection(row) if row else None, "chance_to_score_most": None})
+        if row:
+            contenders.append((pid, row["position"], row["projected_ppr"]))
+
+    if len(contenders) >= 2:
+        odds = insights.chance_to_score_most(contenders)
+        for entry in entries:
+            entry["chance_to_score_most"] = odds.get(entry["player"]["player_id"])
+    return {"week": week, "players": entries}
+
+
+@app.get("/accuracy", tags=["meta"], responses=ERRORS)
+def accuracy():
+    """How the published projections have done: each finished week's last pre-kickoff projection
+    against the real PPR, by week and position, next to a naive baseline (the player's average so far)."""
+    return insights.track_record()
+
+
+class LeaderRow(BaseModel):
+    player: Player
+    opponent: str
+    projected_ppr: float
+    range: Range | None
+
+
+class RecapLine(BaseModel):
+    player: Player
+    opponent: str
+    actual_ppr: float
+    projected_ppr: float | None  # null when no projection was published for him that week
+
+
+class RecapPosition(BaseModel):
+    position: str
+    top: list[RecapLine]
+    bust: RecapLine | None  # biggest shortfall among players projected for at least 8 PPR
+
+
+class Recap(BaseModel):
+    week: int
+    positions: list[RecapPosition]
+
+
+class BoardResponse(BaseModel):
+    week: int
+    leaders: list[LeaderRow]
+    recap: Recap | None  # the last played week
+
+
+@app.get("/projections/board", response_model=BoardResponse, responses=ERRORS, tags=["projections"])
+def week_board(week: int | None = WeekParam):
+    """The lookup page at a glance: the top projection at each position for the week, and the last
+    played week's top five scorers and biggest bust at each position."""
+    week = _week_or_default(week, db.available_weeks())
+    return {"week": week, "leaders": insights.leaders(week), "recap": insights.recap(None)}
+
+
+class MatchupPlayer(BaseModel):
+    player: Player
+    opponent: str
+    projected_ppr: float
+
+
+class MatchupGame(BaseModel):
+    team: str
+    opponent: str
+    ppr_allowed_per_game: float
+    rank: int
+    of: int
+    games: int
+    players: list[MatchupPlayer]
+
+
+class MatchupPosition(BaseModel):
+    position: str
+    league_average: float
+    matchups: list[MatchupGame]
+
+
+class MatchupsResponse(BaseModel):
+    week: int
+    positions: list[MatchupPosition]
+
+
+@app.get("/matchups", response_model=MatchupsResponse, responses=ERRORS, tags=["projections"])
+def matchups(week: int | None = WeekParam):
+    """The five softest matchups at each position for a week: the defenses that have allowed the most PPR
+    per game to the position this season, with the facing offense's top projected players there."""
+    week = _week_or_default(week, db.available_weeks())
+    return insights.best_matchups(week)

@@ -1,14 +1,16 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import PlayerSearch from "@/components/PlayerSearch";
 import ProjectionCard, { ProjectionCardSkeleton } from "@/components/ProjectionCard";
 import StatusMessage, { RequestError } from "@/components/StatusMessage";
+import WeekBoard from "@/components/WeekBoard";
 import WeekSelect from "@/components/WeekSelect";
-import { ApiError, getPlayerProjection, getWeeks, type Player } from "@/lib/api";
+import { ApiError, SEASON, getPlayerProjection, getWeeks, type Player } from "@/lib/api";
 import { useRequest } from "@/lib/useRequest";
 import { parseWeek } from "@/lib/params";
+import { rememberPlayer } from "@/lib/recent";
 
 // The URL (?player_id= or ?name=, plus ?week=) is the source of truth, so rankings can link here.
 export default function LookupView() {
@@ -31,6 +33,12 @@ export default function LookupView() {
   const weeksData = weeks.state.status === "success" ? weeks.state.data : null;
   const data = projection.state.status === "success" ? projection.state.data : null;
   const week = urlWeek ?? data?.week ?? weeksData?.default_week ?? null;
+
+  // Every player whose projection loads joins the "Recently viewed" row on the board.
+  const loaded = data?.player;
+  useEffect(() => {
+    if (loaded) rememberPlayer(loaded);
+  }, [loaded]);
 
   function navigate(next: Record<string, string | number | null>, push = true) {
     const query = new URLSearchParams();
@@ -55,8 +63,11 @@ export default function LookupView() {
   return (
     <>
       <header className="page-header">
-        <h1 className="page-title">Player projections</h1>
-        <p className="page-subtitle">Weekly PPR projections for every QB, RB, WR and TE.</p>
+        <p className="page-eyebrow">
+          {SEASON} season{week ? ` · Week ${week}` : ""}
+        </p>
+        <h1 className="page-title">Player lookup</h1>
+        <p className="page-subtitle">Projected PPR points and stat line for any QB, RB, WR or TE.</p>
       </header>
 
       <div className="lookup-controls">
@@ -73,9 +84,7 @@ export default function LookupView() {
       </div>
 
       <section className="result" aria-live="polite">
-        {projection.state.status === "idle" && (
-          <p className="empty-state">Start typing a player&apos;s name to see their projection.</p>
-        )}
+        {projection.state.status === "idle" && <WeekBoard week={week} onSelect={selectPlayer} />}
         {projection.state.status === "loading" && <ProjectionCardSkeleton />}
         {data && <ProjectionCard projection={data} />}
         {projection.state.status === "error" && (

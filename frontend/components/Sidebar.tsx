@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import PixelFootball from "@/components/PixelFootball";
 import ToolIcon from "@/components/ToolIcon";
+import { SEASON } from "@/lib/api";
 import { TOOLS, isActiveTool } from "@/lib/tools";
 
 export default function Sidebar() {
@@ -16,8 +18,11 @@ export default function Sidebar() {
   return (
     <header className="sidebar">
       <Link href="/" className="sidebar-brand">
-        <span className="sidebar-brand-mark" aria-hidden="true" />
-        Projections
+        <PixelFootball />
+        <span className="sidebar-brand-text">
+          <span className="sidebar-brand-name">Projections</span>
+          <span className="sidebar-brand-sub">{SEASON} · PPR</span>
+        </span>
       </Link>
       <button
         type="button"
@@ -29,7 +34,6 @@ export default function Sidebar() {
         {open ? "Close" : "Menu"}
       </button>
       <nav id="site-nav" className="sidebar-nav" data-open={open} aria-label="Tools">
-        <p className="sidebar-heading">Tools</p>
         <ul className="nav-list">
           {TOOLS.map((tool) => (
             <li key={tool.href}>
@@ -45,6 +49,9 @@ export default function Sidebar() {
           ))}
         </ul>
       </nav>
+      <p className="sidebar-foot">
+        XGBoost models built on every game since 2010. Updated after each week&apos;s games.
+      </p>
     </header>
   );
 }

@@ -15,6 +15,26 @@ const PATHS: Record<ToolIconName, React.ReactNode> = {
       <path d="M12 13v4M9 20h6M10 17h4" />
     </>
   ),
+  target: (
+    <>
+      <circle cx="12" cy="12" r="8" />
+      <circle cx="12" cy="12" r="4" />
+      <circle cx="12" cy="12" r="0.5" />
+    </>
+  ),
+  compare: (
+    <>
+      <path d="M12 4v16M8 20h8" />
+      <path d="M5 8h14" />
+      <path d="M5 8 3 13a2.5 2.5 0 0 0 4 0L5 8ZM19 8l-2 5a2.5 2.5 0 0 0 4 0l-2-5Z" />
+    </>
+  ),
+  chart: (
+    <>
+      <path d="M4 20h16" />
+      <path d="M7 16v-5M12 16V7M17 16v-8" />
+    </>
+  ),
 };
 
 export default function ToolIcon({ name }: { name?: ToolIconName }) {
