@@ -54,6 +54,16 @@ usage/target-share trends, depth chart, o-line rank, injuries, and the game's
 own line and rest. A past week can be re-run as a backtest and correctly sees no
 2026 data it should not.
 
+Backup running backs: a backup's 2026 form counts only the games that match the
+target week, i.e. games beside the team's lead back if he is expected to play, games
+without him if he is ruled out (Out/Doubtful on that week's injury report, or he
+missed the last game and nothing has cleared him). If the lead back sits and his
+top backup has never played without him, each of the backup's games is credited
+with 41% of the lead back's rushing and 43% of his receiving. The numbers come
+from `analysis/rb2_with_without.py` (2016–2025): RB2s averaged 6.8 PPR beside
+their RB1 and 12.5 without him. Set `BACKUP_SCENARIOS = False` in prediction.py
+to switch this off.
+
 STILL PINNED TO 2025 in projections:
 - `def_strength_vs_*`, `opp_def_strength_for_position`, `matchup_advantage_score`
   come from `team_aggs.parquet`, which Layer 2 has only built through 2025.
