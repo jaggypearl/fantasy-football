@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Bobblehead from "@/components/Bobblehead";
 import type { RankedProjection } from "@/lib/api";
 import { getTeam } from "@/lib/teams";
 
@@ -8,6 +9,9 @@ interface Props {
 }
 
 export default function RankingsTable({ rows, skeletonRows = 25 }: Props) {
+  // Bars are scaled to the top projection in the list, so the gaps between tiers are easy to see.
+  const max = rows?.reduce((m, r) => Math.max(m, r.projected_ppr), 0) ?? 0;
+
   return (
     <div className="table-wrap">
       <table className="table" aria-busy={rows === null}>
@@ -17,12 +21,11 @@ export default function RankingsTable({ rows, skeletonRows = 25 }: Props) {
               #
             </th>
             <th scope="col">Player</th>
-            <th scope="col" className="col-team">
-              Team
+            <th scope="col" className="col-opp">
+              Opp
             </th>
-            <th scope="col">Opp</th>
-            <th scope="col" className="num">
-              PPR
+            <th scope="col" className="col-ppr">
+              Proj. PPR
             </th>
           </tr>
         </thead>
@@ -34,13 +37,10 @@ export default function RankingsTable({ rows, skeletonRows = 25 }: Props) {
                   <td>
                     <span className="skeleton skeleton-label" />
                   </td>
-                  <td className="col-team">
+                  <td className="col-opp">
                     <span className="skeleton skeleton-value" />
                   </td>
-                  <td>
-                    <span className="skeleton skeleton-value" />
-                  </td>
-                  <td className="num">
+                  <td className="col-ppr">
                     <span className="skeleton skeleton-value" />
                   </td>
                 </tr>
@@ -53,16 +53,22 @@ export default function RankingsTable({ rows, skeletonRows = 25 }: Props) {
                       className="table-player"
                       href={`/?player_id=${encodeURIComponent(row.player.player_id)}&week=${row.week}`}
                     >
-                      {row.player.player_name}
+                      <Bobblehead team={getTeam(row.player.team)} size={24} still />
+                      <span className="table-player-text">
+                        <span className="table-player-name">{row.player.player_name}</span>
+                        <span className="table-player-team">{row.player.team}</span>
+                      </span>
                     </Link>
-                    <span className="table-player-team">{row.player.team}</span>
                   </td>
-                  <td className="col-team">
-                    <span className="team-swatch" style={{ background: getTeam(row.player.team).primary }} aria-hidden="true" />
-                    {row.player.team}
+                  <td className="col-opp">vs {row.opponent}</td>
+                  <td className="col-ppr">
+                    <span className="ppr-cell">
+                      <span className="ppr-bar" aria-hidden="true">
+                        <span style={{ width: `${max ? (row.projected_ppr / max) * 100 : 0}%` }} />
+                      </span>
+                      <span className="ppr-value tabular">{row.projected_ppr.toFixed(1)}</span>
+                    </span>
                   </td>
-                  <td>{row.opponent}</td>
-                  <td className="num col-ppr tabular">{row.projected_ppr.toFixed(1)}</td>
                 </tr>
               ))}
         </tbody>

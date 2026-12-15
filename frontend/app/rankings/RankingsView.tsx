@@ -5,14 +5,14 @@ import { useRef } from "react";
 import RankingsTable from "@/components/RankingsTable";
 import StatusMessage, { RequestError } from "@/components/StatusMessage";
 import WeekSelect from "@/components/WeekSelect";
-import { ApiError, POSITIONS, getRankings, getWeeks, isPosition, type Position } from "@/lib/api";
+import { ApiError, POSITIONS, SEASON, getRankings, getWeeks, isPosition, type Position } from "@/lib/api";
 import { parseWeek } from "@/lib/params";
 import { useRequest } from "@/lib/useRequest";
 
 const LIMIT = 20;
 
 const TABS = [
-  { id: "week", label: "This Week" },
+  { id: "week", label: "This week" },
   { id: "season", label: "Season" },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
@@ -40,7 +40,8 @@ export default function RankingsView() {
   return (
     <>
       <header className="page-header">
-        <h1 className="page-title">Power Rankings</h1>
+        <p className="page-eyebrow">{SEASON} season</p>
+        <h1 className="page-title">Power rankings</h1>
         <p className="page-subtitle">The top {LIMIT} at each position by projected PPR.</p>
       </header>
 
@@ -123,12 +124,12 @@ function WeeklyRankings({ position, urlWeek, navigate }: WeeklyProps) {
   return (
     <>
       <div className="rankings-controls">
-        <div className="pill-group" role="group" aria-label="Position">
+        <div className="segmented" role="group" aria-label="Position">
           {POSITIONS.map((p) => (
             <button
               key={p}
               type="button"
-              className="pill"
+              className="segmented-item"
               aria-pressed={p === position}
               onClick={() => navigate({ position: p, week })}
             >

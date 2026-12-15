@@ -5,8 +5,9 @@ import { useState } from "react";
 import PlayerSearch from "@/components/PlayerSearch";
 import ProjectionCard, { ProjectionCardSkeleton } from "@/components/ProjectionCard";
 import StatusMessage, { RequestError } from "@/components/StatusMessage";
+import WeekLeaders from "@/components/WeekLeaders";
 import WeekSelect from "@/components/WeekSelect";
-import { ApiError, getPlayerProjection, getWeeks, type Player } from "@/lib/api";
+import { ApiError, SEASON, getPlayerProjection, getWeeks, type Player } from "@/lib/api";
 import { useRequest } from "@/lib/useRequest";
 import { parseWeek } from "@/lib/params";
 
@@ -55,8 +56,11 @@ export default function LookupView() {
   return (
     <>
       <header className="page-header">
-        <h1 className="page-title">Player projections</h1>
-        <p className="page-subtitle">Weekly PPR projections for every QB, RB, WR and TE.</p>
+        <p className="page-eyebrow">
+          {SEASON} season{week ? ` · Week ${week}` : ""}
+        </p>
+        <h1 className="page-title">Player lookup</h1>
+        <p className="page-subtitle">Projected PPR points and stat line for any QB, RB, WR or TE.</p>
       </header>
 
       <div className="lookup-controls">
@@ -73,9 +77,7 @@ export default function LookupView() {
       </div>
 
       <section className="result" aria-live="polite">
-        {projection.state.status === "idle" && (
-          <p className="empty-state">Start typing a player&apos;s name to see their projection.</p>
-        )}
+        {projection.state.status === "idle" && <WeekLeaders week={week} onSelect={selectPlayer} />}
         {projection.state.status === "loading" && <ProjectionCardSkeleton />}
         {data && <ProjectionCard projection={data} />}
         {projection.state.status === "error" && (

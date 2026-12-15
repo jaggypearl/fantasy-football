@@ -1,3 +1,4 @@
+import { pixelRuns } from "@/lib/pixels";
 import type { TeamInfo } from "@/lib/teams";
 
 // An 8-bit bobblehead drawn as SVG pixels. One design for every team: each character in the grid is a
@@ -92,36 +93,19 @@ function palette(team: TeamInfo): Record<Role, string> {
   };
 }
 
-// One <rect> per horizontal run of a role, rather than one per pixel.
-function runs(rows: string[], yOffset: number, colors: Record<Role, string>) {
-  const rects: React.ReactNode[] = [];
-  rows.forEach((row, y) => {
-    let x = 0;
-    while (x < row.length) {
-      const role = row[x];
-      let end = x + 1;
-      while (end < row.length && row[end] === role) end++;
-      if (role !== ".") {
-        rects.push(
-          <rect key={`${y}-${x}`} x={x} y={y + yOffset} width={end - x} height={1} fill={colors[role as Role]} />,
-        );
-      }
-      x = end;
-    }
-  });
-  return rects;
-}
-
 interface Props {
   team: TeamInfo;
   size?: number; // rendered width in px; height follows the grid's aspect ratio
+  still?: boolean; // hold the head still until a parent is hovered (see .bobblehead-still in globals.css)
+  delay?: number; // seconds to offset the bobble, so a row of sprites doesn't move in lockstep
 }
 
-export default function Bobblehead({ team, size = 96 }: Props) {
+export default function Bobblehead({ team, size = 96, still = false, delay = 0 }: Props) {
   const colors = palette(team);
   return (
     <svg
-      className="bobblehead"
+      className={still ? "bobblehead bobblehead-still" : "bobblehead"}
+      style={delay ? ({ "--bobble-delay": `${-delay}s` } as React.CSSProperties) : undefined}
       viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
       width={size}
       height={(size * HEIGHT) / WIDTH}
@@ -129,8 +113,8 @@ export default function Bobblehead({ team, size = 96 }: Props) {
       role="img"
       aria-label={`${team.name} bobblehead`}
     >
-      <g className="bobblehead-body">{runs(BODY, HEAD.length, colors)}</g>
-      <g className="bobblehead-head">{runs(HEAD, 0, colors)}</g>
+      <g className="bobblehead-body">{pixelRuns(BODY, HEAD.length, colors)}</g>
+      <g className="bobblehead-head">{pixelRuns(HEAD, 0, colors)}</g>
     </svg>
   );
 }

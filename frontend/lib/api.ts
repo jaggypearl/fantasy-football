@@ -2,6 +2,9 @@
 
 const BASE_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/+$/, "");
 
+// The season every projection belongs to (the API serves one season).
+export const SEASON = 2026;
+
 export const POSITIONS = ["QB", "RB", "WR", "TE"] as const;
 export type Position = (typeof POSITIONS)[number];
 

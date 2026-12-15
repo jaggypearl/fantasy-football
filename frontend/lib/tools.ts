@@ -10,8 +10,8 @@ export interface Tool {
 }
 
 export const TOOLS: Tool[] = [
-  { href: "/", label: "Player Lookup", icon: "search" },
-  { href: "/rankings", label: "Power Rankings", icon: "trophy" },
+  { href: "/", label: "Player lookup", icon: "search" },
+  { href: "/rankings", label: "Power rankings", icon: "trophy" },
 ];
 
 // "/" only matches itself; other tools also own their sub-paths.
