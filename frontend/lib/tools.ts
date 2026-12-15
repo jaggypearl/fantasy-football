@@ -1,7 +1,7 @@
 // The site's tools, in sidebar order. Adding a tool is one line here (plus its page under app/).
 // `icon` picks a glyph from components/ToolIcon.tsx; leave it out for a plain dot.
 
-export type ToolIconName = "search" | "trophy";
+export type ToolIconName = "search" | "trophy" | "compare" | "chart";
 
 export interface Tool {
   href: string;
@@ -12,6 +12,8 @@ export interface Tool {
 export const TOOLS: Tool[] = [
   { href: "/", label: "Player lookup", icon: "search" },
   { href: "/rankings", label: "Power rankings", icon: "trophy" },
+  { href: "/compare", label: "Start / sit", icon: "compare" },
+  { href: "/accuracy", label: "Track record", icon: "chart" },
 ];
 
 // "/" only matches itself; other tools also own their sub-paths.

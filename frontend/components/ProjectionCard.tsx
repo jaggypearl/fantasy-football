@@ -2,7 +2,10 @@
 
 import { useState } from "react";
 import Bobblehead from "@/components/Bobblehead";
+import GameLog from "@/components/GameLog";
+import RangeBar from "@/components/RangeBar";
 import type { PlayerProjection, Stats } from "@/lib/api";
+import { matchupSentence, matchupTone, ordinal, percent } from "@/lib/insights";
 import { getTeam, isKnownTeam, type TeamInfo } from "@/lib/teams";
 
 // The team logo, faint behind the card. Decorative only; hidden if the image can't load.
@@ -75,7 +78,7 @@ function formatUpdated(iso: string): string | null {
 }
 
 export default function ProjectionCard({ projection }: { projection: PlayerProjection }) {
-  const { player, week, opponent, projected_ppr, stats, computed_at } = projection;
+  const { player, week, opponent, projected_ppr, stats, computed_at, range, matchup, history } = projection;
   const team = getTeam(player.team);
   const opp = getTeam(opponent);
   const updated = formatUpdated(computed_at);
@@ -115,8 +118,44 @@ export default function ProjectionCard({ projection }: { projection: PlayerProje
         </div>
       </div>
 
+      {(range || matchup) && (
+        <dl className="outlook">
+          {range && (
+            <div className="outlook-cell outlook-range">
+              <dt>
+                Range <span className="outlook-hint">{percent(range.coverage)} of outcomes</span>
+              </dt>
+              <dd>
+                <span className="outlook-ends tabular">
+                  <span>
+                    <span className="outlook-end-label">Floor</span> {range.floor.toFixed(1)}
+                  </span>
+                  <span>
+                    <span className="outlook-end-label">Ceiling</span> {range.ceiling.toFixed(1)}
+                  </span>
+                </span>
+                <RangeBar range={range} value={projected_ppr} max={Math.max(range.ceiling * 1.08, 1)} />
+              </dd>
+            </div>
+          )}
+          {matchup && (
+            <div className="outlook-cell">
+              <dt>Matchup</dt>
+              <dd title={matchupSentence(matchup)}>
+                <span className="outlook-value">{matchupTone(matchup)}</span>
+                <span className="outlook-sub">
+                  {matchup.opponent} is {ordinal(matchup.rank)} in PPR allowed to {matchup.position}s,{" "}
+                  <span className="tabular">{matchup.ppr_allowed_per_game.toFixed(1)}</span>/game
+                </span>
+              </dd>
+            </div>
+          )}
+        </dl>
+      )}
+
       {groups.length > 0 && (
         <div className="boxscore">
+          <h3 className="section-label">Projected stat line</h3>
           {barTotal > 0 && groups.length > 1 && (
             <div className="points-bar" role="img" aria-label="Share of projected points by phase">
               {groups.map((g) =>
@@ -164,6 +203,8 @@ export default function ProjectionCard({ projection }: { projection: PlayerProje
           </table>
         </div>
       )}
+
+      {history.length > 0 && <GameLog history={history} />}
 
       {updated && <p className="card-footnote">Updated {updated}</p>}
     </article>

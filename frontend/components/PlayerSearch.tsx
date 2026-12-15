@@ -9,7 +9,9 @@ const MAX_RESULTS = 8;
 interface Props {
   selectedName: string | null; // shown in the input once a projection loads
   onSelect: (player: Player) => void;
-  onSubmitName: (name: string) => void; // Enter with no suggestion highlighted
+  onSubmitName?: (name: string) => void; // Enter with no suggestion highlighted; without it, Enter takes the top match
+  clearOnSelect?: boolean; // empty the box after a pick, for adding several players
+  placeholder?: string;
 }
 
 type Suggestions =
@@ -18,7 +20,13 @@ type Suggestions =
   | { status: "done"; players: Player[] }
   | { status: "error"; unavailable: boolean };
 
-export default function PlayerSearch({ selectedName, onSelect, onSubmitName }: Props) {
+export default function PlayerSearch({
+  selectedName,
+  onSelect,
+  onSubmitName,
+  clearOnSelect = false,
+  placeholder = "Search a player, e.g. Josh Allen",
+}: Props) {
   const [query, setQuery] = useState(selectedName ?? "");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
@@ -66,7 +74,7 @@ export default function PlayerSearch({ selectedName, onSelect, onSubmitName }: P
 
   function choose(player: Player) {
     typedRef.current = false;
-    setQuery(player.player_name);
+    setQuery(clearOnSelect ? "" : player.player_name);
     setOpen(false);
     onSelect(player);
   }
@@ -81,7 +89,9 @@ export default function PlayerSearch({ selectedName, onSelect, onSubmitName }: P
     } else if (e.key === "Enter") {
       e.preventDefault();
       if (showList && active >= 0 && players[active]) choose(players[active]);
-      else if (query.trim()) {
+      else if (!onSubmitName) {
+        if (players[0]) choose(players[0]);
+      } else if (query.trim()) {
         setOpen(false);
         onSubmitName(query.trim());
       }
@@ -107,7 +117,7 @@ export default function PlayerSearch({ selectedName, onSelect, onSubmitName }: P
         aria-activedescendant={showList && active >= 0 ? `${listId}-${active}` : undefined}
         autoComplete="off"
         spellCheck={false}
-        placeholder="Search a player, e.g. Josh Allen"
+        placeholder={placeholder}
         value={query}
         onChange={(e) => {
           typedRef.current = true;

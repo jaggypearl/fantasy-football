@@ -35,6 +35,15 @@ re-downloading the rest: `python data_fetching/fetch_play_by_play.py --years 202
 
 
 
+## Weekly refresh
+
+1. Fetchers with `--years 2026` (skip the OC and team-coaching fetchers)
+2. `processing/layer1_base_join.py`, `layer2_team_aggs.py`, `layer3_player_features.py`
+3. `python batch_compute.py --no-refresh`: projects every week with no kickoff yet into `projections`
+4. `python publish_actuals.py`: box score lines into `actuals`. The site's floor/ceiling ranges, matchups,
+   game logs, start/sit odds and track record are all built from this table, so skipping it leaves
+   them a week stale.
+
 ## Weekly projections
 
 `prediction.py "Player Name"` projects the next unplayed week off the 2026
