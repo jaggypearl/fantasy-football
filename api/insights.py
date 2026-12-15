@@ -141,7 +141,8 @@ class Snapshot:
 def _build() -> Snapshot:
     projections = db.fetch(f"SELECT {db.PROJECTION_COLUMNS} FROM projections")
     try:
-        actual_rows = db.fetch("SELECT player_id, week, team, opponent, position, fantasy_points_ppr FROM actuals")
+        actual_rows = db.fetch(
+            "SELECT player_id, player_name, week, team, opponent, position, fantasy_points_ppr FROM actuals")
     except Exception as error:  # the table does not exist until publish_actuals.py first runs
         if "actuals" not in str(error):
             raise
@@ -416,81 +417,93 @@ def track_record() -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Weekly board (the lookup page before a player is picked)
+# Lookup page: this week's leaders and last week's recap
 # ---------------------------------------------------------------------------
 
-BOARD_SIZE = 5
-BOARD_MIN_PROJECTED = 8.0  # below this a player is rarely a start, so he is left off the lists
-BOARD_MIN_GAMES = 3  # games played before the week, for a season average worth comparing to
-BOARD_SOFT_MATCHUP_RANK = 6  # top six defenses in PPR allowed to the position
-BOARD_PER_POSITION = 2  # with every position shown, no list is all quarterbacks
+POSITIONS = ("QB", "RB", "WR", "TE")
+TOP_SCORERS = 5
+# A bust is the biggest shortfall among players the model projected as starters.
+BUST_MIN_PROJECTED = 8.0
 
 
-def _typical_miss(snap: Snapshot) -> dict[str, float]:
-    """Mean absolute miss per position, the yardstick for how unusual a gap is at that position."""
-    misses: dict[str, list[float]] = {}
-    for row in snap.graded:
-        misses.setdefault(row["position"], []).append(abs(row["actual"] - row["projected_ppr"]))
-    return {position: mean(values) or 1.0 for position, values in misses.items()}
+def _row_summary(row: dict) -> dict:
+    return {"player": {k: row[k] for k in ("player_id", "player_name", "position", "team")},
+            "opponent": row["opponent"]}
 
 
-def _pick(rows: list[dict], key, position: str | None) -> list[dict]:
-    """The top BOARD_SIZE rows by key, at most BOARD_PER_POSITION per position when showing every position."""
-    picked, counts = [], {}
-    for row in sorted(rows, key=key):
-        p = row["player"]["position"]
-        if position is None and counts.get(p, 0) >= BOARD_PER_POSITION:
-            continue
-        counts[p] = counts.get(p, 0) + 1
-        picked.append(row)
-        if len(picked) == BOARD_SIZE:
-            break
-    return picked
+def leaders(week: int) -> list[dict]:
+    """The top projection at each position for a week."""
+    best: dict[str, dict] = {}
+    for row in snapshot().projections:
+        if row["week"] == week and (row["position"] not in best
+                                    or row["projected_ppr"] > best[row["position"]]["projected_ppr"]):
+            best[row["position"]] = row
+    return [{**_row_summary(best[p]), "projected_ppr": round(best[p]["projected_ppr"], 1),
+             "range": projection_range(p, best[p]["projected_ppr"])} for p in POSITIONS if p in best]
 
 
-def week_board(week: int, position: str | None) -> dict:
+def recap(week: int | None) -> dict | None:
+    """A played week: each position's top scorers (with what the model projected) and its biggest bust."""
     snap = snapshot()
-    typical = _typical_miss(snap)
+    week = week if week is not None else snap.last_played_week
+    if week is None:
+        return None
+    projected = {row["player_id"]: row for row in snap.projections if row["week"] == week}
 
-    earlier: dict[str, list[float]] = {}
-    for (pid, played_week), row in snap.actuals.items():
-        if played_week < week:
-            earlier.setdefault(pid, []).append(row["fantasy_points_ppr"])
+    positions = []
+    for position in POSITIONS:
+        played = [row for (_, w), row in snap.actuals.items() if w == week and row["position"] == position]
+        top = sorted(played, key=lambda r: -r["fantasy_points_ppr"])[:TOP_SCORERS]
 
-    rows = []
-    for row in snap.projections:
-        if row["week"] != week or (position and row["position"] != position):
-            continue
-        history_ppr = earlier.get(row["player_id"], [])
-        average = mean(history_ppr) if len(history_ppr) >= BOARD_MIN_GAMES else None
-        gap = row["projected_ppr"] - average if average is not None else None
-        rows.append({
-            "player": {k: row[k] for k in ("player_id", "player_name", "position", "team")},
-            "opponent": row["opponent"],
-            "projected_ppr": round(row["projected_ppr"], 1),
-            "season_average": round(average, 1) if average is not None else None,
-            "season_games": len(history_ppr),
-            "gap": round(gap, 1) if gap is not None else None,
-            # The gap in units of this position's typical miss: +1 means "one normal miss above his average".
-            "gap_score": round(gap / typical.get(row["position"], 1.0), 2) if gap is not None else None,
-            "range": projection_range(row["position"], row["projected_ppr"]),
-            "matchup": matchup(row["opponent"], row["position"]),
+        def line(row: dict) -> dict:
+            proj = projected.get(row["player_id"])
+            return {**_row_summary(row), "actual_ppr": round(row["fantasy_points_ppr"], 1),
+                    "projected_ppr": round(proj["projected_ppr"], 1) if proj else None}
+
+        busts = [(proj["projected_ppr"] - row["fantasy_points_ppr"], row) for row in played
+                 if (proj := projected.get(row["player_id"])) and proj["projected_ppr"] >= BUST_MIN_PROJECTED]
+        bust = max(busts, key=lambda item: item[0], default=None)
+        positions.append({"position": position, "top": [line(r) for r in top],
+                          "bust": line(bust[1]) if bust else None})
+    return {"week": week, "positions": positions}
+
+
+# ---------------------------------------------------------------------------
+# Matchups tab
+# ---------------------------------------------------------------------------
+
+MATCHUPS_SHOWN = 5
+PLAYERS_PER_MATCHUP = {"QB": 1, "RB": 2, "WR": 3, "TE": 1}
+
+
+def best_matchups(week: int) -> dict:
+    """For each position, the week's games where the offense faces a defense that has allowed the most PPR
+    per game to that position, with the offense's top projected players there."""
+    snap = snapshot()
+    rows = [row for row in snap.projections if row["week"] == week]
+    league: dict[str, list[float]] = {}
+    for (team, position), entry in snap.allowed.items():
+        league.setdefault(position, []).append(entry["ppr_allowed_per_game"])
+
+    positions = []
+    for position in POSITIONS:
+        games: dict[tuple[str, str], list[dict]] = {}
+        for row in rows:
+            if row["position"] == position:
+                games.setdefault((row["team"], row["opponent"]), []).append(row)
+        ranked = sorted(
+            ((offense, defense, snap.allowed[(defense, position)], players)
+             for (offense, defense), players in games.items() if (defense, position) in snap.allowed),
+            key=lambda item: item[2]["rank"])[:MATCHUPS_SHOWN]
+        positions.append({
+            "position": position,
+            "league_average": round(mean(league.get(position, [])) or 0.0, 1),
+            "matchups": [{
+                "team": offense,
+                "opponent": defense,
+                **allowed,
+                "players": [{**_row_summary(p), "projected_ppr": round(p["projected_ppr"], 1)}
+                            for p in sorted(players, key=lambda p: -p["projected_ppr"])[:PLAYERS_PER_MATCHUP[position]]],
+            } for offense, defense, allowed, players in ranked],
         })
-
-    startable = [r for r in rows if r["projected_ppr"] >= BOARD_MIN_PROJECTED]
-    compared = [r for r in startable if r["gap_score"] is not None]
-    leaders = {}
-    for r in sorted(rows, key=lambda r: -r["projected_ppr"]):
-        leaders.setdefault(r["player"]["position"], r)
-
-    return {
-        "week": week,
-        "position": position,
-        "leaders": [leaders[p] for p in ("QB", "RB", "WR", "TE") if p in leaders],
-        "above_average": _pick([r for r in compared if r["gap"] > 0], lambda r: -r["gap_score"], position),
-        "below_average": _pick([r for r in compared if r["gap"] < 0], lambda r: r["gap_score"], position),
-        "ceilings": _pick([r for r in startable if r["range"]], lambda r: -r["range"]["ceiling"], position),
-        "soft_matchups": _pick(
-            [r for r in startable if r["matchup"] and r["matchup"]["rank"] <= BOARD_SOFT_MATCHUP_RANK],
-            lambda r: -r["projected_ppr"], position),
-    }
+    return {"week": week, "positions": positions}

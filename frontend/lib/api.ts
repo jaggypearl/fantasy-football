@@ -142,26 +142,44 @@ export interface TrackRecord {
   last_week: { week: number | null; beat: Miss[]; fell_short: Miss[] };
 }
 
-export interface BoardRow {
+export interface LeaderRow {
   player: Player;
   opponent: string;
   projected_ppr: number;
-  season_average: number | null; // PPR per game before this week
-  season_games: number;
-  gap: number | null; // projected minus season average
-  gap_score: number | null; // the gap in units of the position's typical miss
   range: Range | null;
-  matchup: Matchup | null;
+}
+
+export interface RecapLine {
+  player: Player;
+  opponent: string;
+  actual_ppr: number;
+  projected_ppr: number | null; // null when no projection was published for that week
+}
+
+export interface Recap {
+  week: number;
+  positions: { position: Position; top: RecapLine[]; bust: RecapLine | null }[];
 }
 
 export interface Board {
   week: number;
-  position: Position | null;
-  leaders: BoardRow[];
-  above_average: BoardRow[];
-  below_average: BoardRow[];
-  ceilings: BoardRow[];
-  soft_matchups: BoardRow[];
+  leaders: LeaderRow[];
+  recap: Recap | null; // the last played week
+}
+
+export interface MatchupGame {
+  team: string; // the offense
+  opponent: string; // the defense
+  ppr_allowed_per_game: number;
+  rank: number;
+  of: number;
+  games: number;
+  players: { player: Player; opponent: string; projected_ppr: number }[];
+}
+
+export interface Matchups {
+  week: number;
+  positions: { position: Position; league_average: number; matchups: MatchupGame[] }[];
 }
 
 export interface Miss {
@@ -302,6 +320,10 @@ export function getTrackRecord(signal?: AbortSignal): Promise<TrackRecord> {
   return get<TrackRecord>("/accuracy", {}, signal);
 }
 
-export function getBoard(week?: number, position?: Position | null, signal?: AbortSignal): Promise<Board> {
-  return get<Board>("/projections/board", { week, position }, signal);
+export function getBoard(week?: number, signal?: AbortSignal): Promise<Board> {
+  return get<Board>("/projections/board", { week }, signal);
+}
+
+export function getMatchups(week?: number, signal?: AbortSignal): Promise<Matchups> {
+  return get<Matchups>("/matchups", { week }, signal);
 }

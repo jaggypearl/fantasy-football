@@ -15,6 +15,13 @@ const PATHS: Record<ToolIconName, React.ReactNode> = {
       <path d="M12 13v4M9 20h6M10 17h4" />
     </>
   ),
+  target: (
+    <>
+      <circle cx="12" cy="12" r="8" />
+      <circle cx="12" cy="12" r="4" />
+      <circle cx="12" cy="12" r="0.5" />
+    </>
+  ),
   compare: (
     <>
       <path d="M12 4v16M8 20h8" />

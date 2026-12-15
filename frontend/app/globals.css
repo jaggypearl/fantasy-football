@@ -2000,12 +2000,6 @@ a:focus-visible .bobblehead-still .bobblehead-head {
   margin: 0;
 }
 
-.segmented-sm .segmented-item {
-  min-width: 2.75rem;
-  height: 1.75rem;
-  font-size: var(--font-size-xs);
-}
-
 .board-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2026,12 +2020,6 @@ a:focus-visible .bobblehead-still .bobblehead-head {
   letter-spacing: var(--letter-spacing-display);
   line-height: var(--line-height-tight);
   text-transform: uppercase;
-}
-
-.board-blurb {
-  margin-top: var(--space-1);
-  color: var(--color-text-subtle);
-  font-size: var(--font-size-xs);
 }
 
 .board-list {
@@ -2120,5 +2108,191 @@ button.board-row:focus-visible .bobblehead-still .bobblehead-head {
 @media (max-width: 640px) {
   .board-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+.board-rank {
+  flex: none;
+  width: 1rem;
+  color: var(--color-text-subtle);
+  font-size: var(--font-size-lg);
+  font-stretch: var(--font-stretch-condensed);
+  font-weight: var(--font-weight-bold);
+  text-align: center;
+}
+
+.board .section-label {
+  margin-bottom: var(--space-3);
+}
+
+.board .table-note {
+  margin-top: var(--space-2);
+}
+
+/* A bust's tile: the head hangs and the projection gap reads in the place of the PPR. */
+.leader-bust .leader-ppr {
+  color: var(--color-error);
+}
+
+.bobblehead-slump .bobblehead-head {
+  animation: none;
+  transform: rotate(-14deg) translate(-1px, 1.5px);
+}
+
+/* ==========================================================================
+   Matchups
+   ========================================================================== */
+.jump-links {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  background: var(--color-input);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+}
+
+.jump-links .segmented-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
+.matchup-section {
+  scroll-margin-top: var(--space-6);
+}
+
+.matchup-section:first-of-type {
+  margin-top: var(--space-6);
+}
+
+.matchup-list {
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+.matchup-row {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+}
+
+.matchup-row + .matchup-row {
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.matchup-teams {
+  font-size: var(--font-size-lg);
+  font-stretch: var(--font-stretch-condensed);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-tight);
+}
+
+.matchup-detail {
+  margin-top: 2px;
+  color: var(--color-text-subtle);
+  font-size: var(--font-size-xs);
+}
+
+.matchup-allowed {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.allowed-bar {
+  position: relative;
+  flex: 1;
+  height: 8px;
+  background: var(--color-bar-track);
+  border-radius: var(--radius-sm);
+}
+
+.allowed-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--color-bar);
+  border-radius: var(--radius-sm);
+}
+
+.allowed-avg {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--color-text);
+  border-radius: 1px;
+}
+
+.legend-vertical {
+  width: 2px;
+  height: 12px;
+}
+
+.matchup-numbers {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  min-width: 4.5rem;
+}
+
+.matchup-players {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.matchup-player {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 2px var(--space-1);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-sm);
+  text-decoration: none;
+}
+
+.matchup-player:hover {
+  background: var(--color-surface-hover);
+}
+
+.matchup-player:hover .bobblehead-still .bobblehead-head {
+  animation-play-state: running;
+}
+
+.matchup-player-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: var(--font-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.matchup-player-ppr {
+  color: var(--color-text-muted);
+  font-stretch: var(--font-stretch-condensed);
+  font-weight: var(--font-weight-bold);
+}
+
+@media (max-width: 640px) {
+  .matchup-row {
+    grid-template-columns: 1.5rem minmax(0, 1fr);
+    row-gap: var(--space-2);
+  }
+
+  .matchup-allowed,
+  .matchup-players {
+    grid-column: 2;
   }
 }

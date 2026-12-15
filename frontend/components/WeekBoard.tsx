@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Bobblehead from "@/components/Bobblehead";
-import { POSITIONS, getBoard, type BoardRow, type Player, type Position } from "@/lib/api";
-import { ordinal, signed } from "@/lib/insights";
+import { POSITIONS, getBoard, type LeaderRow, type Player, type Recap, type RecapLine } from "@/lib/api";
+import { signed } from "@/lib/insights";
 import { forgetRecent, readRecent } from "@/lib/recent";
 import { getTeam } from "@/lib/teams";
 import { useRequest } from "@/lib/useRequest";
@@ -13,90 +13,32 @@ interface Props {
   onSelect: (player: Player) => void;
 }
 
-type Filter = Position | "ALL";
-
-// Shown before a player is picked: the week at a glance, built from the model's own outputs.
+// Shown before a player is picked: this week's leaders, then how last week went.
 export default function WeekBoard({ week, onSelect }: Props) {
-  const [filter, setFilter] = useState<Filter>("ALL");
-  const position = filter === "ALL" ? null : filter;
-  const board = useRequest(week === null ? null : `board:${week}:${filter}`, (signal) =>
-    getBoard(week ?? undefined, position, signal),
-  );
+  const board = useRequest(week === null ? null : `board:${week}`, (signal) => getBoard(week ?? undefined, signal));
   const data = board.state.status === "success" ? board.state.data : null;
 
   return (
-    <section className="board" aria-label={week ? `Week ${week} board` : "Week board"}>
+    <section className="board" aria-label="This week and last week">
       <RecentlyViewed onSelect={onSelect} />
-
-      <div className="board-head">
-        <h2 className="section-label">{week ? `Week ${week} board` : "Week board"}</h2>
-        <div className="segmented segmented-sm" role="group" aria-label="Board position">
-          {(["ALL", ...POSITIONS] as Filter[]).map((f) => (
-            <button
-              key={f}
-              type="button"
-              className="segmented-item"
-              aria-pressed={f === filter}
-              onClick={() => setFilter(f)}
-            >
-              {f === "ALL" ? "All" : f}
-            </button>
-          ))}
-        </div>
-      </div>
 
       {board.state.status === "error" ? (
         <p className="empty-note">The board couldn&apos;t load. Search for a player above.</p>
       ) : (
         <>
-          {filter === "ALL" && <Leaders rows={data?.leaders ?? null} onSelect={onSelect} />}
-
-          <div className="board-grid">
-            <Panel
-              title="Above their usual"
-              blurb="Projected furthest above their season average, for their position."
-              rows={data?.above_average ?? null}
-              onSelect={onSelect}
-              value={(r) => signed(r.gap ?? 0)}
-              detail={averageDetail}
-            />
-            <Panel
-              title="Below their usual"
-              blurb="Projected furthest under their season average. Often a role or matchup change."
-              rows={data?.below_average ?? null}
-              onSelect={onSelect}
-              value={(r) => signed(r.gap ?? 0)}
-              detail={averageDetail}
-            />
-            <Panel
-              title="Highest ceilings"
-              blurb="The top of each player's range: one in ten similar projections ended higher."
-              rows={data?.ceilings ?? null}
-              onSelect={onSelect}
-              value={(r) => (r.range ? r.range.ceiling.toFixed(1) : "–")}
-              detail={(r) => `${r.projected_ppr.toFixed(1)} proj`}
-            />
-            <Panel
-              title="Soft matchups"
-              blurb="Strong projections against defenses allowing the most PPR to the position."
-              rows={data?.soft_matchups ?? null}
-              onSelect={onSelect}
-              value={(r) => r.projected_ppr.toFixed(1)}
-              detail={(r) => (r.matchup ? `${r.opponent} ${ordinal(r.matchup.rank)} vs ${r.player.position}` : "")}
-            />
+          <div>
+            <h2 className="section-label">{week ? `Week ${week} leaders` : "Leaders"}</h2>
+            <Leaders rows={data?.leaders ?? null} onSelect={onSelect} />
           </div>
+          {data?.recap && <LastWeek recap={data.recap} onSelect={onSelect} />}
+          {data === null && <div className="card skeleton-compare" aria-hidden="true" />}
         </>
       )}
     </section>
   );
 }
 
-// The season average with its sample size: a big gap over three games means less than one over twelve.
-function averageDetail(r: BoardRow): string {
-  return `${r.projected_ppr.toFixed(1)} proj · ${r.season_average?.toFixed(1)} avg, ${r.season_games} g`;
-}
-
-function Leaders({ rows, onSelect }: { rows: BoardRow[] | null; onSelect: (p: Player) => void }) {
+function Leaders({ rows, onSelect }: { rows: LeaderRow[] | null; onSelect: (p: Player) => void }) {
   return (
     <ol className="leaders-grid" aria-label="Top projection at each position">
       {rows === null
@@ -126,48 +68,78 @@ function Leaders({ rows, onSelect }: { rows: BoardRow[] | null; onSelect: (p: Pl
   );
 }
 
-interface PanelProps {
-  title: string;
-  blurb: string;
-  rows: BoardRow[] | null;
-  onSelect: (player: Player) => void;
-  value: (row: BoardRow) => string;
-  detail: (row: BoardRow) => string;
+function LastWeek({ recap, onSelect }: { recap: Recap; onSelect: (p: Player) => void }) {
+  const busts = recap.positions.filter((p) => p.bust);
+  return (
+    <>
+      {busts.length > 0 && (
+        <div>
+          <h2 className="section-label">Week {recap.week} busts</h2>
+          <ol className="leaders-grid" aria-label={`Biggest bust at each position, week ${recap.week}`}>
+            {busts.map(({ position, bust }) => (
+              <li key={position}>
+                <BustTile line={bust as RecapLine} onSelect={onSelect} />
+              </li>
+            ))}
+          </ol>
+          <p className="table-note">
+            The biggest shortfall against the pre-game projection at each position, among players projected for at
+            least 8.
+          </p>
+        </div>
+      )}
+
+      <div>
+        <h2 className="section-label">Week {recap.week} top scorers</h2>
+        <div className="board-grid">
+          {recap.positions.map(({ position, top }) => (
+            <div key={position} className="board-panel">
+              <h3 className="board-title">{position}</h3>
+              <ol className="board-list">
+                {top.map((line, i) => (
+                  <li key={line.player.player_id}>
+                    <button type="button" className="board-row" onClick={() => onSelect(line.player)}>
+                      <span className="board-rank tabular">{i + 1}</span>
+                      {/* The week's top scorer at each position gets to bobble; the rest wait for a hover. */}
+                      <Bobblehead team={getTeam(line.player.team)} size={24} still={i > 0} />
+                      <span className="board-who">
+                        <span className="board-name">{line.player.player_name}</span>
+                        <span className="board-meta">
+                          {line.player.team} vs {line.opponent}
+                        </span>
+                      </span>
+                      <span className="board-numbers">
+                        <span className="board-value tabular">{line.actual_ppr.toFixed(1)}</span>
+                        <span className="board-detail tabular">
+                          {line.projected_ppr === null ? "not projected" : `proj ${line.projected_ppr.toFixed(1)}`}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          ))}
+        </div>
+      </div>
+    </>
+  );
 }
 
-function Panel({ title, blurb, rows, onSelect, value, detail }: PanelProps) {
+function BustTile({ line, onSelect }: { line: RecapLine; onSelect: (p: Player) => void }) {
+  const projected = line.projected_ppr ?? 0;
   return (
-    <div className="board-panel">
-      <h3 className="board-title">{title}</h3>
-      <p className="board-blurb">{blurb}</p>
-      <ol className="board-list">
-        {rows === null
-          ? [0, 1, 2, 3, 4].map((i) => (
-              <li key={i} className="board-row" aria-hidden="true">
-                <span className="skeleton skeleton-label" />
-              </li>
-            ))
-          : rows.length === 0
-            ? <li className="board-empty">Nobody fits this week.</li>
-            : rows.map((row) => (
-                <li key={row.player.player_id}>
-                  <button type="button" className="board-row" onClick={() => onSelect(row.player)}>
-                    <Bobblehead team={getTeam(row.player.team)} size={24} still />
-                    <span className="board-who">
-                      <span className="board-name">{row.player.player_name}</span>
-                      <span className="board-meta">
-                        {row.player.position} · {row.player.team} vs {row.opponent}
-                      </span>
-                    </span>
-                    <span className="board-numbers">
-                      <span className="board-value tabular">{value(row)}</span>
-                      <span className="board-detail tabular">{detail(row)}</span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-      </ol>
-    </div>
+    <button type="button" className="leader leader-bust" onClick={() => onSelect(line.player)}>
+      <Bobblehead team={getTeam(line.player.team)} size={48} slump />
+      <span className="leader-text">
+        <span className="pos-tag">{line.player.position}</span>
+        <span className="leader-name">{line.player.player_name}</span>
+        <span className="leader-meta tabular">
+          {line.player.team} vs {line.opponent} · {projected.toFixed(1)} → {line.actual_ppr.toFixed(1)}
+        </span>
+      </span>
+      <span className="leader-ppr tabular">{signed(line.actual_ppr - projected)}</span>
+    </button>
   );
 }
 

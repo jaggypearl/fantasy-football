@@ -451,34 +451,75 @@ def accuracy():
     return insights.track_record()
 
 
-class BoardRow(BaseModel):
+class LeaderRow(BaseModel):
     player: Player
     opponent: str
     projected_ppr: float
-    season_average: float | None  # PPR per game in games before this week
-    season_games: int
-    gap: float | None  # projected minus season average
-    gap_score: float | None  # gap divided by the position's typical miss
     range: Range | None
-    matchup: Matchup | None
+
+
+class RecapLine(BaseModel):
+    player: Player
+    opponent: str
+    actual_ppr: float
+    projected_ppr: float | None  # null when no projection was published for him that week
+
+
+class RecapPosition(BaseModel):
+    position: str
+    top: list[RecapLine]
+    bust: RecapLine | None  # biggest shortfall among players projected for at least 8 PPR
+
+
+class Recap(BaseModel):
+    week: int
+    positions: list[RecapPosition]
 
 
 class BoardResponse(BaseModel):
     week: int
-    position: str | None
-    leaders: list[BoardRow]
-    above_average: list[BoardRow]
-    below_average: list[BoardRow]
-    ceilings: list[BoardRow]
-    soft_matchups: list[BoardRow]
+    leaders: list[LeaderRow]
+    recap: Recap | None  # the last played week
 
 
 @app.get("/projections/board", response_model=BoardResponse, responses=ERRORS, tags=["projections"])
-def week_board(
-    week: int | None = WeekParam,
-    position: Literal["QB", "RB", "WR", "TE"] | None = Query(None, description="Only this position."),
-):
-    """A week at a glance: the top projection at each position, the players the model sees furthest above
-    and below their season average, the highest ceilings, and strong projections in soft matchups."""
+def week_board(week: int | None = WeekParam):
+    """The lookup page at a glance: the top projection at each position for the week, and the last
+    played week's top five scorers and biggest bust at each position."""
     week = _week_or_default(week, db.available_weeks())
-    return insights.week_board(week, position)
+    return {"week": week, "leaders": insights.leaders(week), "recap": insights.recap(None)}
+
+
+class MatchupPlayer(BaseModel):
+    player: Player
+    opponent: str
+    projected_ppr: float
+
+
+class MatchupGame(BaseModel):
+    team: str
+    opponent: str
+    ppr_allowed_per_game: float
+    rank: int
+    of: int
+    games: int
+    players: list[MatchupPlayer]
+
+
+class MatchupPosition(BaseModel):
+    position: str
+    league_average: float
+    matchups: list[MatchupGame]
+
+
+class MatchupsResponse(BaseModel):
+    week: int
+    positions: list[MatchupPosition]
+
+
+@app.get("/matchups", response_model=MatchupsResponse, responses=ERRORS, tags=["projections"])
+def matchups(week: int | None = WeekParam):
+    """The five softest matchups at each position for a week: the defenses that have allowed the most PPR
+    per game to the position this season, with the facing offense's top projected players there."""
+    week = _week_or_default(week, db.available_weeks())
+    return insights.best_matchups(week)

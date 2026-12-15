@@ -98,13 +98,14 @@ interface Props {
   size?: number; // rendered width in px; height follows the grid's aspect ratio
   still?: boolean; // hold the head still until a parent is hovered (see .bobblehead-still in globals.css)
   delay?: number; // seconds to offset the bobble, so a row of sprites doesn't move in lockstep
+  slump?: boolean; // head hung low and still, for a bust
 }
 
-export default function Bobblehead({ team, size = 96, still = false, delay = 0 }: Props) {
+export default function Bobblehead({ team, size = 96, still = false, delay = 0, slump = false }: Props) {
   const colors = palette(team);
   return (
     <svg
-      className={still ? "bobblehead bobblehead-still" : "bobblehead"}
+      className={["bobblehead", still && "bobblehead-still", slump && "bobblehead-slump"].filter(Boolean).join(" ")}
       style={delay ? ({ "--bobble-delay": `${-delay}s` } as React.CSSProperties) : undefined}
       viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
       width={size}
