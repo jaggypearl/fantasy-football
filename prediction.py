@@ -7,7 +7,7 @@ With no --week, the upcoming week is read off the 2026 schedule: the first
 regular-season week that still has an unplayed game, skipping past weeks whose
 scores simply have not landed in the feed yet.
 
-The models are trained through 2025, so a player's baseline feature vector still
+The models are trained on 2010-2023 (2025 is the test season), and a player's baseline feature vector still
 comes from their 2025 game log. Anything the 2026 season has actually settled by
 kickoff of the target week -- snap-adjacent usage, target share, depth chart,
 o-line form, injuries, the game's betting line -- is layered on top of that
@@ -153,7 +153,7 @@ BACKUP_ABSORBED_SHARE = {
 
 # How a lead back's absence reaches his backups. On every RB game of weeks 3-18 of 2025
 # and 3-16 of 2026 (analysis/backtest_backs.py), these settings took the next back's MAE
-# from 5.87 to 5.71 and his bias from -2.0 to -1.4, against picking him by usage from
+# from 5.87 to 5.66 and his bias from -2.0 to -1.3 (114 games), against picking him by usage from
 # everyone who had carried the ball for the team, departed players included.
 # Which back is next up: the best-placed available one on the current chart ("chart"),
 # or the one with the most usage beside the lead back ("usage").
@@ -168,8 +168,11 @@ LEAD_BACK_ON_ROSTER = True
 # Roster statuses (nflverse) of players who cannot play: reserve lists (IR, PUP, NFI,
 # suspended), released, retired, exempt. Of players on reserve in 2025-2026, 3% played
 # the next week and 7% two weeks on.
-ROSTER_OUT_STATUSES = {"RES": "On a reserve list (injured reserve or similar)", "CUT": "Released",
-                       "RET": "Retired", "EXE": "On the exempt list"}
+ROSTER_OUT_STATUSES = {"RES": "on a reserve list (injured reserve or similar)", "CUT": "released",
+                       "RET": "retired", "EXE": "on the exempt list"}
+# Practice squad players play about as rarely (5% the next week), unless the team lists
+# them on its depth chart.
+PRACTICE_SQUAD_STATUS = "DEV"
 
 TEAM_ALIASES = {"LAR": "LA", "STL": "LA", "OAK": "LV", "SD": "LAC", "WSH": "WAS",
                 "ARZ": "ARI", "BLT": "BAL", "CLV": "CLE", "HST": "HOU", "SL": "LA"}
@@ -377,11 +380,11 @@ class SeasonForm:
             report = report[report["week"] == target_week]
             report["team"] = report["team"].map(normalize_team)
         self.target_report = report
-        self.roster_out, self.roster_team = self._roster()
         # Backs not playing the target week; usage_role ranks the rest without them.
         self.absent_ids: set = set()
 
         self.depth_chart, self.depth_week = self._latest_depth_chart()
+        self.roster_out, self.roster_team = self._roster()
         self.depth_snapshot = None
         if "snapshot_dt" in self.depth_chart.columns:
             stamp = pd.to_datetime(self.depth_chart["snapshot_dt"], errors="coerce").max()
@@ -406,6 +409,10 @@ class SeasonForm:
         latest = bio[bio["player_id"].notna()].sort_values("week").groupby("player_id").tail(1)
         out = {pid: ROSTER_OUT_STATUSES[status] for pid, status in zip(latest["player_id"], latest["status"])
                if status in ROSTER_OUT_STATUSES}
+        charted = set(self.depth_chart["player_id"]) if not self.depth_chart.empty else None
+        if charted is not None:
+            squad = latest.loc[latest["status"] == PRACTICE_SQUAD_STATUS, "player_id"]
+            out.update({pid: "on the practice squad" for pid in squad if pid not in charted})
         gone = latest["status"].isin(("CUT", "RET"))
         return out, dict(zip(latest.loc[~gone, "player_id"], latest.loc[~gone, "team"].map(normalize_team)))
 
@@ -839,6 +846,13 @@ class SeasonForm:
                 boosted.at[index, column] = ((0.0 if pd.isna(current) else current)
                                              + BACKUP_ABSORBED_SHARE[column]
                                              * float(np.nan_to_num(lead_rows.at[week, column])))
+        # What the next back gains, the lead back loses, so the team's totals (and the
+        # next back's share of them) stay true.
+        lead_lines = boosted.index[(boosted["player_id"] == lead_id) & (boosted["team"] == team)
+                                   & boosted["week"].isin(set(on_team["week"]))]
+        for column in credited:
+            boosted.loc[lead_lines, column] = (boosted.loc[lead_lines, column].fillna(0.0)
+                                               * (1.0 - BACKUP_ABSORBED_SHARE[column]))
         view.box = boosted
         return view, (f"lead back {lead_name} out ({why}); {kept or 'no'} {team} game(s) without him yet, so each game "
                       f"beside him is credited with 41% of his rushing and 43% of his receiving"), True
@@ -1145,7 +1159,8 @@ def build_overrides(game: pd.Series, is_home: bool, bio: pd.Series, team: str, p
 
 
 def assemble_vector(feature_cols: list[str], context: pd.Series, overrides: dict[str, float],
-                    scaler_mean: list[float]) -> tuple[np.ndarray, list[str]]:
+                    fill: dict[str, float], scaler_mean: list[float]) -> tuple[np.ndarray, list[str]]:
+    """The model's input row. A feature with no value gets the one train.py filled its gaps with."""
     raw = []
     defaulted = []
     for index, column in enumerate(feature_cols):
@@ -1154,7 +1169,7 @@ def assemble_vector(feature_cols: list[str], context: pd.Series, overrides: dict
             continue
         value = context.get(column, np.nan)
         if pd.isna(value):
-            raw.append(float(scaler_mean[index]))
+            raw.append(float(fill.get(column, scaler_mean[index])))
             defaulted.append(column)
         else:
             raw.append(float(value))
@@ -1320,7 +1335,9 @@ def predict(name: str, requested_week: int | None = None, today: date | None = N
     overrides = build_overrides(game, is_home, player, team, position, week,
                                 oc, sos, team_def, opp_def, league_avg, depth_score,
                                 target_share, form, notes)
-    raw_vector, defaulted = assemble_vector(feature_cols, context, overrides, scaler_mean)
+    raw_vector, defaulted = assemble_vector(
+        feature_cols, context, overrides,
+        metadata.get("feature_fill", {}).get(position, {}), scaler_mean)
 
     # The RB rushing models read target share as a role signal, so a pure
     # between-the-tackles back would lose carries for not catching passes. They

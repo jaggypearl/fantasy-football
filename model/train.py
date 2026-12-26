@@ -305,11 +305,14 @@ def train_position(df: pd.DataFrame, position: str, feature_cols: list[str],
             "test_r2": stat_metrics["r2"],
             "model_path": model_path.name,
         }
+    # What a missing feature was trained as, so prediction.py can fill gaps the same way.
+    fill = {c: 0.0 if c in zero_fill_kept else medians_kept.get(c, 0.0) for c in kept_cols}
 
     ppr_info = {
         "predicted": ppr_from_stats(predicted_stats, len(test_df)),
         "oracle": ppr_from_stats(actual_stats, len(test_df)),
         "actual": test_df[PPR_COL].fillna(0.0).to_numpy(),
+        "feature_fill": fill,
     }
     return stat_meta, ppr_info
 
@@ -367,6 +370,7 @@ def main() -> None:
 
     positions_meta: dict[str, dict] = {}
     ppr_by_position: dict[str, dict] = {}
+    feature_fill: dict[str, dict] = {}
     all_pred: list[np.ndarray] = []
     all_actual: list[np.ndarray] = []
     all_oracle: list[np.ndarray] = []
@@ -376,6 +380,7 @@ def main() -> None:
         if not stat_meta:
             continue
         positions_meta[position] = stat_meta
+        feature_fill[position] = ppr_info["feature_fill"]
         pos_metrics = metrics(ppr_info["actual"], ppr_info["predicted"])
         oracle_metrics = metrics(ppr_info["actual"], ppr_info["oracle"])
         ppr_by_position[position] = pos_metrics
@@ -398,6 +403,7 @@ def main() -> None:
 
     metadata = {
         "positions": positions_meta,
+        "feature_fill": feature_fill,
         "ppr_reconstruction": {
             "overall": overall_metrics,
             "by_position": ppr_by_position,

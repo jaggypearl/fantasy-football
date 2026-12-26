@@ -14,8 +14,8 @@ prints is captured as numbers instead.
 
 The players are the 2026 QBs, RBs, WRs and TEs in final_training_data.parquet, plus
 anyone in a starting spot on the newest depth chart who has no 2026 stats yet. A player
-who can't play a week (on a reserve list, released, or ruled out on its injury report)
-gets no projection for it; he goes in the `unavailable` table with the reason instead.
+who can't play a week (on a reserve list, released, on the practice squad and off the
+depth chart, or ruled out on its injury report) gets no projection for it; he goes in the `unavailable` table with the reason instead.
 Rows land in the `projections` table keyed on (player_name, week); a run replaces
 every row of the weeks it projects.
 """
@@ -40,6 +40,7 @@ STAT_COLUMNS = ("passing_attempts", "passing_yards", "passing_tds", "interceptio
                 "rushing_yards", "rushing_tds", "carries", "receptions",
                 "receiving_yards", "receiving_tds")
 PROGRESS_EVERY = 25
+ROSTER_WARN_HOURS = 24
 # Depth chart spots that count as starting, for players with no 2026 stats yet.
 STARTING_SPOTS = {"QB": 1, "RB": 2, "WR": 3, "TE": 1}
 
@@ -363,6 +364,12 @@ def main() -> None:
     refreshed = prediction.refresh_depth_chart()
     if refreshed:
         print(f"depth chart refresh: {refreshed}")
+
+    # Who is out comes from the roster file, which nothing refreshes on its own.
+    roster_age = (time.time() - prediction.BIO_PATH.stat().st_mtime) / 3600
+    if roster_age > ROSTER_WARN_HOURS:
+        print(f"WARNING: rosters are {roster_age:.0f}h old, so injured reserve moves may be missing; "
+              f"run data_fetching/fetch_bio_data.py --years {prediction.TARGET_SEASON}")
 
     print(f"Projecting {len(players)} players x weeks {weeks[0]}-{weeks[-1]} ({len(weeks)} weeks) as of {today}")
     started = time.time()

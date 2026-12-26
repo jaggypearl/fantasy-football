@@ -48,7 +48,7 @@ re-downloading the rest: `python data_fetching/fetch_play_by_play.py --years 202
 
 `prediction.py "Player Name"` projects the next unplayed week off the 2026
 schedule; `--week N` projects a specific one. Baseline features still come from
-the player's 2025 game log (models are trained through 2025), with everything
+the player's 2025 game log (models are trained on 2010–2023, with 2024 for validation and 2025 as the test season), with everything
 2026 has settled before kickoff layered on top: games played, target share,
 usage/target-share trends, depth chart, o-line rank, injuries, and the game's
 own line and rest. A past week can be re-run as a backtest and correctly sees no
@@ -68,15 +68,13 @@ The lead back has to still be on the roster, and when he is out the next back is
 best-placed available one on the depth chart. `analysis/backtest_backs.py` reruns the
 comparison these rules came from.
 
-Players who can't play (reserve list, released, or Out/Doubtful for the week) get no
+Players who can't play (reserve list, released, practice squad and off the depth chart, or Out/Doubtful for the week) get no
 projection. `batch_compute.py` lists them in the `unavailable` table with the reason, which
 the lookup and compare pages show. Depth chart starters with no 2026 stats are projected.
 Roster status comes from `fetch_bio_data.py`, so run it with every depth chart update.
 
-STILL PINNED TO 2025 in projections:
-- `def_strength_vs_*`, `opp_def_strength_for_position`, `matchup_advantage_score`
-  come from `team_aggs.parquet`, which Layer 2 has only built through 2025.
-  Running Layers 1–3 with 2026 included would make these current.
+Defensive strength and matchup advantage come from `team_aggs.parquet`: 2026 season to
+date for upcoming weeks, 2025 when backtesting a week already played.
 
 ADD LATER-
 - oline rankings PER WEEK (effects the qb play and overall offense)
