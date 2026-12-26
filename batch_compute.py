@@ -1,6 +1,6 @@
 """Project every 2026 player for every remaining week and write the lines to Postgres.
 
-    python batch_compute.py                 # every week no game of which has kicked off
+    python batch_compute.py                 # every game that has not kicked off
     python batch_compute.py --weeks 5 6     # specific weeks
     python batch_compute.py --dry-run       # compute only, skip the database
 
@@ -25,8 +25,9 @@ import contextlib
 import io
 import os
 import time
-from datetime import date
+from datetime import date, datetime
 from unittest import mock
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import sqlalchemy as sa
@@ -41,6 +42,7 @@ STAT_COLUMNS = ("passing_attempts", "passing_yards", "passing_tds", "interceptio
                 "receiving_yards", "receiving_tds")
 PROGRESS_EVERY = 25
 ROSTER_WARN_HOURS = 24
+KICKOFF_TZ = ZoneInfo("America/New_York")  # the schedule's game times are Eastern
 # Depth chart spots that count as starting, for players with no 2026 stats yet.
 STARTING_SPOTS = {"QB": 1, "RB": 2, "WR": 3, "TE": 1}
 
@@ -80,11 +82,25 @@ COLUMNS = ("player_name", "player_id", "position", "team", "week", "opponent",
 # What to project
 # ---------------------------------------------------------------------------
 
-def remaining_weeks(today: date) -> list[int]:
-    """Regular-season weeks none of whose games has kicked off yet."""
+def open_teams(now: datetime | None = None) -> dict[int, set[str] | None]:
+    """{week: teams still to kick off}, for weeks with any; None means the whole week.
+
+    In a week under way only these teams are projected again, so the final injury
+    reports count while every played game keeps the projection it kicked off with.
+    """
+    now = now or datetime.now(KICKOFF_TZ)
     schedule = prediction.load_csv(prediction.SCHEDULE_PATH, f"{prediction.TARGET_SEASON} schedule")
-    first_game = prediction.regular_season(schedule).groupby("week")["gameday"].min()
-    return [int(week) for week, day in first_game.items() if day.date() > today]
+    games = prediction.regular_season(schedule)
+    kickoff = pd.to_datetime(games["gameday"].dt.strftime("%Y-%m-%d") + " " + games["gametime"].fillna("00:00"))
+    ahead = (kickoff.dt.tz_localize(KICKOFF_TZ) > now) & games["home_score"].isna()
+    result = {}
+    for week, waiting in ahead.groupby(games["week"]):
+        if waiting.all():
+            result[int(week)] = None
+        elif waiting.any():
+            left = games.loc[waiting.index[waiting]]
+            result[int(week)] = {prediction.normalize_team(t) for t in (*left["home_team"], *left["away_team"])}
+    return result
 
 
 def new_starters(known: set) -> pd.DataFrame:
@@ -202,6 +218,11 @@ class BatchPredictor:
         rows = bio[bio["player_id"] == player_id]
         return None if rows.empty else str(rows.sort_values("week")["player_name"].iloc[-1])
 
+    def roster_team(self, player_id) -> str | None:
+        bio = self._load_csv(prediction.BIO_PATH, f"{prediction.TARGET_SEASON} bio data")
+        rows = bio[bio["player_id"] == player_id]
+        return None if rows.empty else prediction.normalize_team(rows.sort_values("week")["team"].iloc[-1])
+
     def unavailable(self, player_id, name: str, week: int) -> dict | None:
         """A row for the `unavailable` table if the player can't play the week, else None."""
         schedule = self._load_csv(prediction.SCHEDULE_PATH, f"{prediction.TARGET_SEASON} schedule")
@@ -235,7 +256,7 @@ class BatchPredictor:
         return row
 
 
-def compute(players: pd.DataFrame, weeks: list[int]) -> tuple[list[dict], list[dict], list[str], int]:
+def compute(players: pd.DataFrame, weeks: list[int], teams: dict[int, set[str] | None]) -> tuple[list[dict], list[dict], list[str], int]:
     predictor = BatchPredictor()
     rows, absences, errors, byes = [], [], [], 0
     started = time.time()
@@ -248,6 +269,8 @@ def compute(players: pd.DataFrame, weeks: list[int]) -> tuple[list[dict], list[d
                               f"{prediction.TARGET_SEASON} rosters")
             else:
                 for week in weeks:
+                    if teams.get(week) is not None and predictor.roster_team(player.player_id) not in teams[week]:
+                        continue
                     absence = predictor.unavailable(player.player_id, roster_name, week)
                     if absence is not None:
                         absences.append(absence)
@@ -295,11 +318,12 @@ def database_engine() -> sa.Engine:
 
 
 def write_rows(engine: sa.Engine, rows: list[dict], absences: list[dict], weeks: list[int],
-               replace_weeks: bool) -> None:
+               replace_weeks: bool, teams: dict[int, set[str] | None] | None = None) -> None:
     """Write in one transaction, so readers never see a half-written week.
 
     With replace_weeks, every existing row of the projected weeks is dropped
-    first; a partial run (--limit) only upserts its own players.
+    first (only those of the teams in `teams`, for a week under way); a partial run
+    (--limit) only upserts its own players.
     """
     values = [tuple(row[column] for column in COLUMNS) for row in rows]
     updates = ", ".join(f"{column} = EXCLUDED.{column}" for column in COLUMNS
@@ -312,8 +336,14 @@ def write_rows(engine: sa.Engine, rows: list[dict], absences: list[dict], weeks:
             # A player cut or retired since the last run has no row this time;
             # his old projection for these weeks should not outlive him.
             if replace_weeks:
-                cursor.execute("DELETE FROM projections WHERE week = ANY(%s)", (weeks,))
-                cursor.execute("DELETE FROM unavailable WHERE week = ANY(%s)", (weeks,))
+                for table in ("projections", "unavailable"):
+                    for week in weeks:
+                        only = (teams or {}).get(week)
+                        if only is None:
+                            cursor.execute(f"DELETE FROM {table} WHERE week = %s", (week,))
+                        else:
+                            cursor.execute(f"DELETE FROM {table} WHERE week = %s AND team = ANY(%s)",
+                                           (week, sorted(only)))
                 if absences:
                     execute_values(
                         cursor, f"INSERT INTO unavailable ({', '.join(UNAVAILABLE_COLUMNS)}) VALUES %s",
@@ -334,7 +364,8 @@ def write_rows(engine: sa.Engine, rows: list[dict], absences: list[dict], weeks:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Project all 2026 players for the remaining weeks into Postgres.")
     parser.add_argument("--weeks", type=int, nargs="+", metavar="N",
-                        help="weeks to project (default: every week with no game kicked off)")
+                        help="weeks to project (default: every week with games left; "
+                             "in a week under way, only teams that have not kicked off)")
     parser.add_argument("--limit", type=int, metavar="N", help="only the first N players, for testing")
     parser.add_argument("--dry-run", action="store_true", help="compute but do not write to the database")
     parser.add_argument("--csv", metavar="PREFIX", help="also save the rows to PREFIX_projections.csv and PREFIX_unavailable.csv")
@@ -343,7 +374,11 @@ def main() -> None:
     args = parser.parse_args()
 
     today = date.today()
-    weeks = sorted(args.weeks) if args.weeks else remaining_weeks(today)
+    teams = open_teams()
+    weeks = sorted(args.weeks) if args.weeks else sorted(teams)
+    finished = [week for week in weeks if week not in teams]
+    if finished and not args.dry_run:
+        raise SystemExit(f"every game of week(s) {finished} has kicked off; use --dry-run to look back at them")
     if not weeks:
         raise SystemExit(f"no {prediction.TARGET_SEASON} weeks left to project as of {today}")
 
@@ -372,8 +407,11 @@ def main() -> None:
               f"run data_fetching/fetch_bio_data.py --years {prediction.TARGET_SEASON}")
 
     print(f"Projecting {len(players)} players x weeks {weeks[0]}-{weeks[-1]} ({len(weeks)} weeks) as of {today}")
+    for week in weeks:
+        if teams.get(week) is not None:
+            print(f"Week {week} is under way: only {', '.join(sorted(teams[week]))}")
     started = time.time()
-    rows, absences, errors, byes = compute(players, weeks)
+    rows, absences, errors, byes = compute(players, weeks, teams)
     print(f"Computed {len(rows)} projections ({len(absences)} unavailable, {byes} bye weeks skipped) in {time.time() - started:.0f}s")
 
     if errors:
@@ -397,7 +435,7 @@ def main() -> None:
         raise SystemExit("nothing to write")
 
     started = time.time()
-    write_rows(engine, rows, absences, weeks, replace_weeks=not args.limit)
+    write_rows(engine, rows, absences, weeks, replace_weeks=not args.limit, teams=teams)
     print(f"Wrote {len(rows)} rows to projections in {time.time() - started:.1f}s")
 
 

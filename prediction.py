@@ -67,6 +67,11 @@ DEFAULT_SPREAD_LINE = 0.0
 DEFAULT_TOTAL_LINE = 45.0
 DEPTH_SCORE_UNKNOWN = 0.7
 NO_INJURY_WEEKS = 99.0
+# The week after a missed game, training rows include everyone who sat out again and
+# scored 0, so the models mark a returning player far down. A projection assumes he
+# plays, so read that week as the next one. In 164 such games of 2025-2026 it moved the
+# bias from -2.1 to +0.4 and -3.2 to -0.8 by season, and MAE by 0.0 and -0.55.
+MIN_WEEKS_SINCE_INJURY = 2.0
 
 # Statuses Layer 1 treats as a did-not-play when it builds dnp_flag.
 DNP_STATUSES = ("Out", "IR")
@@ -383,7 +388,11 @@ class SeasonForm:
         # Backs not playing the target week; usage_role ranks the rest without them.
         self.absent_ids: set = set()
 
-        self.depth_chart, self.depth_week = self._latest_depth_chart()
+        # A week's own chart is frozen at its first kickoff. While it still has games to
+        # play, the newest chart is the better guide for them.
+        reg = regular_season(schedule)
+        week_open = bool(reg.loc[reg["week"] == target_week, "home_score"].isna().any())
+        self.depth_chart, self.depth_week = self._latest_depth_chart(week_open)
         self.roster_out, self.roster_team = self._roster()
         self.depth_snapshot = None
         if "snapshot_dt" in self.depth_chart.columns:
@@ -435,13 +444,14 @@ class SeasonForm:
         status = str(listed["report_status"].iloc[-1])
         return f"{status} on the injury report" if status in LEAD_BACK_ABSENT_STATUSES else None
 
-    def _latest_depth_chart(self) -> tuple[pd.DataFrame, int | None]:
+    def _latest_depth_chart(self, week_open: bool) -> tuple[pd.DataFrame, int | None]:
         """The most recent chart published at or before the target week."""
         chart = read_optional_csv(DEPTH_CHART_PATH)
         if chart.empty:
             return chart, None
         chart["week"] = pd.to_numeric(chart["week"], errors="coerce")
-        eligible = chart[chart["week"].notna() & (chart["week"] <= self.target_week)]
+        limit = self.target_week + 1 if week_open else self.target_week
+        eligible = chart[chart["week"].notna() & (chart["week"] <= limit)]
         if eligible.empty:
             # Projecting before any chart exists; fall back to the earliest one.
             eligible = chart[chart["week"] == chart["week"].min()]
@@ -514,7 +524,7 @@ class SeasonForm:
         if rows.empty:
             return 0.0, NO_INJURY_WEEKS
         last = float(rows["week"].max())
-        return float(len(rows)), float(self.target_week) - last
+        return float(len(rows)), max(float(self.target_week) - last, MIN_WEEKS_SINCE_INJURY)
 
     def target_share(self, player_id, name: str) -> float | None:
         """Player targets over team targets in the games he played, through last week."""
@@ -1289,10 +1299,13 @@ def predict(name: str, requested_week: int | None = None, today: date | None = N
     if TEAM_AGGS_PATH.exists():
         aggs = pd.read_parquet(TEAM_AGGS_PATH)
         # Layer 2's rows are whole-season sums of every game played so far. The
-        # 2026 row is only safe when no game from the target week on has been
-        # played (otherwise a backtest would see its own game); else use 2025.
+        # 2026 rows are only safe when neither of these two teams has played a game
+        # from the target week on (otherwise a backtest would see its own game);
+        # else use 2025. Other teams' games that week don't touch these rows.
         reg = regular_season(schedule)
-        played_late = reg[(reg["week"] >= week) & reg["home_score"].notna()]
+        involved = reg["home_team"].map(normalize_team).isin((team, opponent)) \
+            | reg["away_team"].map(normalize_team).isin((team, opponent))
+        played_late = reg[(reg["week"] >= week) & reg["home_score"].notna() & involved]
         current = aggs[aggs["season"] == float(TARGET_SEASON)]
         if played_late.empty and not current.empty:
             aggs = current

@@ -261,7 +261,7 @@ def _projection(row: dict) -> dict:
 def upcoming_week(today: date | None = None) -> int:
     """The first regular-season week none of whose games has kicked off.
 
-    Same rule as batch_compute.remaining_weeks, but from the calendar instead of
+    batch_compute.open_teams reads kickoffs from the schedule; this uses the calendar instead of
     the schedule file, which the deployed API doesn't have: week N starts on the
     Thursday N-1 weeks after week 1's.
     """
