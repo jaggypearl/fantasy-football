@@ -14,7 +14,7 @@ export const TOOLS: Tool[] = [
   { href: "/rankings", label: "Power rankings", icon: "trophy" },
   { href: "/matchups", label: "Matchups", icon: "target" },
   { href: "/compare", label: "Start / sit", icon: "compare" },
-  { href: "/accuracy", label: "Track record", icon: "chart" },
+  { href: "/accuracy", label: "Model accuracy", icon: "chart" },
 ];
 
 // "/" only matches itself; other tools also own their sub-paths.

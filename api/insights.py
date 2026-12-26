@@ -40,6 +40,9 @@ RANGE_COVERAGE = RANGE_HIGH - RANGE_LOW
 # A track-record week's range is built only from weeks before it, and needs this many of them.
 MIN_PRIOR_WEEKS = 2
 
+# Two projections at least this far apart count as a clear call in the head-to-head numbers.
+CLEAR_GAP = 3.0
+
 SIMULATIONS = 4000
 MISSES_SHOWN = 5
 
@@ -137,6 +140,7 @@ class Snapshot:
     did_not_play: int = 0
     residuals: dict[str, Residuals] = field(default_factory=dict)
     allowed: dict[tuple[str, str], dict] = field(default_factory=dict)
+    record: dict | None = None  # track_record()'s answer, built on first request
     built_at: float = field(default_factory=time.time)
 
 
@@ -323,8 +327,47 @@ def _summary(rows: list[dict]) -> dict:
     }
 
 
+def head_to_head(rows: list[tuple[dict, float]]) -> dict:
+    """How often the higher projection belonged to the higher scorer.
+
+    Every pair of graded players at the same position in the same week is one matchup.
+    `rows` are (graded row, player's average so far); that average makes the same picks
+    on the same games as a yardstick. Pairs that tie, in points or in the pick, are skipped.
+    """
+    groups: dict[tuple[int, str], list[tuple[float, float, float]]] = {}
+    for row, average in rows:
+        groups.setdefault((row["week"], row["position"]), []).append((row["projected_ppr"], average, row["actual"]))
+    right = n = clear_right = clear_n = average_right = average_n = 0
+    for players in groups.values():
+        for i, (p1, b1, a1) in enumerate(players):
+            for p2, b2, a2 in players[i + 1:]:
+                if a1 == a2:
+                    continue
+                first = a1 > a2
+                if p1 != p2:
+                    hit = (p1 > p2) == first
+                    n += 1
+                    right += hit
+                    if abs(p1 - p2) >= CLEAR_GAP:
+                        clear_n += 1
+                        clear_right += hit
+                if b1 != b2:
+                    average_n += 1
+                    average_right += (b1 > b2) == first
+    return {"pairs": n, "rate": round(right / n, 3) if n else None,
+            "clear_gap": CLEAR_GAP, "clear_pairs": clear_n,
+            "clear_rate": round(clear_right / clear_n, 3) if clear_n else None,
+            "baseline_rate": round(average_right / average_n, 3) if average_n else None}
+
+
 def track_record() -> dict:
     snap = snapshot()
+    if snap.record is None:
+        snap.record = _track_record(snap)
+    return snap.record
+
+
+def _track_record(snap: Snapshot) -> dict:
     graded = snap.graded
     weeks = sorted({row["week"] for row in graded})
 
@@ -407,6 +450,7 @@ def track_record() -> dict:
                 "baseline_mae": round(mean([abs(r["actual"] - b) for r, b in baseline_rows]), 2)
                 if baseline_rows else None,
             },
+            "head_to_head": head_to_head(baseline_rows),
             "range": {"coverage_target": RANGE_COVERAGE, "n": range_n,
                       "hit_rate": round(range_hits / range_n, 3) if range_n else None},
         },

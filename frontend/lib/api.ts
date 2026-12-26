@@ -130,6 +130,16 @@ export interface TrackRecord {
     correlation: number | null;
     did_not_play: number;
     baseline: { n: number; model_mae: number | null; baseline_mae: number | null };
+    // Same position, same week: how often the higher projection was the higher scorer.
+    // Optional, so the page still works against an API that predates it.
+    head_to_head?: {
+      pairs: number;
+      rate: number | null;
+      clear_gap: number;
+      clear_pairs: number;
+      clear_rate: number | null;
+      baseline_rate: number | null;
+    };
     range: { coverage_target: number; n: number; hit_rate: number | null };
   };
   test_2025: { season: number; mae: number; by_position: Record<Position, number> } | null;
