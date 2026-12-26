@@ -1959,6 +1959,20 @@ a:focus-visible .bobblehead-still .bobblehead-head {
   }
 }
 
+/* One line under the lookup title. The height is held while it loads, so nothing jumps. */
+.overall-accuracy {
+  min-height: calc(var(--font-size-sm) * var(--line-height-body));
+  margin-top: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.overall-accuracy a {
+  color: var(--color-text);
+  font-weight: var(--font-weight-semibold);
+  text-underline-offset: 3px;
+}
+
 /* The headline accuracy number, beside what it is measured against. */
 .headline {
   display: grid;

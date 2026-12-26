@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import OverallAccuracy from "@/components/OverallAccuracy";
 import PlayerSearch from "@/components/PlayerSearch";
 import ProjectionCard, { ProjectionCardSkeleton } from "@/components/ProjectionCard";
 import StatusMessage, { RequestError } from "@/components/StatusMessage";
@@ -68,6 +69,7 @@ export default function LookupView() {
         </p>
         <h1 className="page-title">Player lookup</h1>
         <p className="page-subtitle">Projected PPR points and stat line for any QB, RB, WR or TE.</p>
+        <OverallAccuracy />
       </header>
 
       <div className="lookup-controls">

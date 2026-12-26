@@ -166,12 +166,12 @@ function Headline({ h2h }: { h2h: NonNullable<TrackRecord["overall"]["head_to_he
     <section className="panel headline" aria-labelledby="headline-title">
       <div>
         <h2 id="headline-title" className="section-label">
-          Picks the higher scorer
+          Overall accuracy
         </h2>
         <p className="headline-value tabular">{percent(h2h.rate ?? 0)}</p>
         <p className="headline-note">
-          of the time, over {h2h.pairs.toLocaleString()} head-to-head pairs of players at the same position in the same
-          week.
+          of the time the model picks the higher scorer, over {h2h.pairs.toLocaleString()} head-to-head pairs of players
+          at the same position in the same week.
         </p>
       </div>
       <dl className="headline-bars">
