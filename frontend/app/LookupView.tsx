@@ -138,6 +138,19 @@ function LookupError({ error, week, onSelect, onWeek, onRetry }: LookupErrorProp
           {error.suggestions.length > 0 && playerChips(error.suggestions)}
         </StatusMessage>
       );
+    case "player_unavailable": {
+      const earlier = error.availableWeeks.filter((w) => week === null || w < week);
+      const last = earlier[earlier.length - 1];
+      return (
+        <StatusMessage title={week ? `Not expected to play in week ${week}` : "Not expected to play"} body={error.message}>
+          {last !== undefined && (
+            <button type="button" className="button" onClick={() => onWeek(last)}>
+              Show week {last}
+            </button>
+          )}
+        </StatusMessage>
+      );
+    }
     case "week_not_found": {
       // Usually a bye: offer the nearest week this player does have.
       const later = error.availableWeeks.filter((w) => week === null || w > week);

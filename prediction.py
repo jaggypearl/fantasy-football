@@ -151,6 +151,26 @@ BACKUP_ABSORBED_SHARE = {
                      "air_yards_share"), 0.43),
 }
 
+# How a lead back's absence reaches his backups. On every RB game of weeks 3-18 of 2025
+# and 3-16 of 2026 (analysis/backtest_backs.py), these settings took the next back's MAE
+# from 5.87 to 5.71 and his bias from -2.0 to -1.4, against picking him by usage from
+# everyone who had carried the ball for the team, departed players included.
+# Which back is next up: the best-placed available one on the current chart ("chart"),
+# or the one with the most usage beside the lead back ("usage").
+NEXT_BACK_BY = "chart"
+# With fewer games than this without the lead back, the next back's games beside him,
+# credited with BACKUP_ABSORBED_SHARE of his line, are counted as well.
+NEXT_BACK_MIN_GAMES = 3
+
+# A back who is no longer on the team cannot be its lead back.
+LEAD_BACK_ON_ROSTER = True
+
+# Roster statuses (nflverse) of players who cannot play: reserve lists (IR, PUP, NFI,
+# suspended), released, retired, exempt. Of players on reserve in 2025-2026, 3% played
+# the next week and 7% two weeks on.
+ROSTER_OUT_STATUSES = {"RES": "On a reserve list (injured reserve or similar)", "CUT": "Released",
+                       "RET": "Retired", "EXE": "On the exempt list"}
+
 TEAM_ALIASES = {"LAR": "LA", "STL": "LA", "OAK": "LV", "SD": "LAC", "WSH": "WAS",
                 "ARZ": "ARI", "BLT": "BAL", "CLV": "CLE", "HST": "HOU", "SL": "LA"}
 
@@ -357,6 +377,7 @@ class SeasonForm:
             report = report[report["week"] == target_week]
             report["team"] = report["team"].map(normalize_team)
         self.target_report = report
+        self.roster_out, self.roster_team = self._roster()
         # Backs not playing the target week; usage_role ranks the rest without them.
         self.absent_ids: set = set()
 
@@ -370,6 +391,42 @@ class SeasonForm:
         self.bye_weeks = self._bye_weeks(schedule)
 
     # -- loaders ------------------------------------------------------------
+
+    def _roster(self) -> tuple[dict[str, str], dict[str, str]]:
+        """({player_id: why he can't play}, {player_id: current team}) from the roster file.
+
+        The file holds only each player's latest status, so it says nothing about
+        weeks before the newest roster (those get empty dicts).
+        """
+        bio = read_optional_csv(BIO_PATH)
+        if bio.empty or not {"status", "team", "week", "player_id"} <= set(bio.columns):
+            return {}, {}
+        if self.target_week < pd.to_numeric(bio["week"], errors="coerce").max():
+            return {}, {}
+        latest = bio[bio["player_id"].notna()].sort_values("week").groupby("player_id").tail(1)
+        out = {pid: ROSTER_OUT_STATUSES[status] for pid, status in zip(latest["player_id"], latest["status"])
+               if status in ROSTER_OUT_STATUSES}
+        gone = latest["status"].isin(("CUT", "RET"))
+        return out, dict(zip(latest.loc[~gone, "player_id"], latest.loc[~gone, "team"].map(normalize_team)))
+
+    def left_team(self, player_id, team: str) -> bool:
+        """Whether the roster file shows the player is no longer with the team."""
+        return bool(self.roster_team) and self.roster_team.get(player_id) != team
+
+    def unavailable(self, player_id) -> str | None:
+        """Why the player will miss the target week, or None if he is expected to be available."""
+        if player_id in self.roster_out:
+            return self.roster_out[player_id]
+        report = self.target_report
+        if report.empty:
+            return None
+        listed = report[(report["gsis_id"] == player_id) & report["report_status"].notna()]
+        if listed.empty:
+            return None
+        if "date_modified" in listed.columns:
+            listed = listed.sort_values("date_modified")
+        status = str(listed["report_status"].iloc[-1])
+        return f"{status} on the injury report" if status in LEAD_BACK_ABSENT_STATUSES else None
 
     def _latest_depth_chart(self) -> tuple[pd.DataFrame, int | None]:
         """The most recent chart published at or before the target week."""
@@ -675,6 +732,8 @@ class SeasonForm:
         backs = self._team_backs(team)
         per_game = backs.groupby("player_id")["usage"].agg(["mean", "count"])
         per_game = per_game[per_game["count"] >= LEAD_BACK_MIN_GAMES]
+        if LEAD_BACK_ON_ROSTER:
+            per_game = per_game[[not self.left_team(pid, team) for pid in per_game.index]]
         if per_game.empty:
             return None
         lead = per_game["mean"].idxmax()
@@ -690,6 +749,8 @@ class SeasonForm:
         have no report yet.
         """
         week = self.target_week
+        if lead_id in self.roster_out:
+            return False, self.roster_out[lead_id]
         team_weeks = sorted(int(w) for w in self.box.loc[self.box["team"] == team, "week"].unique())
         played_last = bool(team_weeks) and team_weeks[-1] in lead_weeks
         last_text = f"week {team_weeks[-1]}" if team_weeks else "the last game"
@@ -754,14 +815,16 @@ class SeasonForm:
         backs = self._team_backs(team)
         beside_lead = backs[backs["week"].isin(lead_weeks) & (backs["player_id"] != lead_id)]
         top_backup = beside_lead.groupby("player_id")["usage"].mean().idxmax() if not beside_lead.empty else None
-        if kept:
+        if NEXT_BACK_BY == "chart":
+            top_backup = self._next_back_on_chart(team, lead_id) or top_backup
+        if kept and (my_id != top_backup or kept >= NEXT_BACK_MIN_GAMES):
             return view, (f"lead back {lead_name} out ({why}): only his {kept} {team} game(s) without "
                           f"{lead_name} count"), my_id == top_backup
         if my_id != top_backup:
             view.box = self.box
             return view, f"lead back {lead_name} out ({why}); not the top backup, form unchanged", False
 
-        # Never played without him: credit each game beside him with the share of
+        # Never (or hardly) played without him: credit each game beside him with the share of
         # the lead back's line that RB2s typically absorb.
         boosted = self.box.copy()
         credited = [column for column in BACKUP_ABSORBED_SHARE if column in boosted.columns]
@@ -777,8 +840,17 @@ class SeasonForm:
                                              + BACKUP_ABSORBED_SHARE[column]
                                              * float(np.nan_to_num(lead_rows.at[week, column])))
         view.box = boosted
-        return view, (f"lead back {lead_name} out ({why}); no {team} games without him yet, so each game "
+        return view, (f"lead back {lead_name} out ({why}); {kept or 'no'} {team} game(s) without him yet, so each game "
                       f"beside him is credited with 41% of his rushing and 43% of his receiving"), True
+
+    def _next_back_on_chart(self, team: str, lead_id) -> str | None:
+        """The best-placed back on the team's current chart who can play, other than the lead back."""
+        chart = self.depth_chart
+        if chart.empty:
+            return None
+        backs = chart[(chart["team"].map(normalize_team) == team) & (chart["position"] == "RB")
+                      & (chart["player_id"] != lead_id)].sort_values("depth_chart_rank")
+        return next((pid for pid in backs["player_id"] if self.unavailable(pid) is None), None)
 
     @staticmethod
     def _player_rows_by_name(frame: pd.DataFrame, player_id, name: str) -> pd.DataFrame:
@@ -1339,6 +1411,9 @@ def predict(name: str, requested_week: int | None = None, today: date | None = N
     print(f"[form: {form.summary()}; {games} game(s) played, {TARGET_SEASON} weight {weight:.0%}; "
           f"depth: {depth_source} ({depth_score:.2f})]")
     print(f"[target share: {share_text} ({share_basis})]")
+    absence = form.unavailable(player.get("player_id"))
+    if absence:
+        print(f"[NOT EXPECTED TO PLAY: {absence}; the line above is what he would project if active]")
     if backup_note:
         print(f"[backup back: {backup_note}]")
     for key, label in (("role", "role"), ("draft", "draft"), ("trends", "trends"),

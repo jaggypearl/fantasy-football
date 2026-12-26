@@ -64,6 +64,15 @@ from `analysis/rb2_with_without.py` (2016–2025): RB2s averaged 6.8 PPR beside
 their RB1 and 12.5 without him. Set `BACKUP_SCENARIOS = False` in prediction.py
 to switch this off.
 
+The lead back has to still be on the roster, and when he is out the next back is the
+best-placed available one on the depth chart. `analysis/backtest_backs.py` reruns the
+comparison these rules came from.
+
+Players who can't play (reserve list, released, or Out/Doubtful for the week) get no
+projection. `batch_compute.py` lists them in the `unavailable` table with the reason, which
+the lookup and compare pages show. Depth chart starters with no 2026 stats are projected.
+Roster status comes from `fetch_bio_data.py`, so run it with every depth chart update.
+
 STILL PINNED TO 2025 in projections:
 - `def_strength_vs_*`, `opp_def_strength_for_position`, `matchup_advantage_score`
   come from `team_aggs.parquet`, which Layer 2 has only built through 2025.

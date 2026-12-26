@@ -193,6 +193,7 @@ class SeasonResponse(BaseModel):
 class CompareEntry(BaseModel):
     player: Player
     projection: Projection | None  # null when the player has no projection that week (usually a bye)
+    unavailable: str | None  # why he is not expected to play that week, if that's the reason
     chance_to_score_most: float | None
 
 
@@ -372,6 +373,13 @@ def player_projection(
     if week is None:
         week = default_week(db.available_weeks())
     if week not in player_weeks:
+        absence = db.unavailable(player_id, week)
+        if absence:
+            latest = rows[-1]
+            raise ApiError(404, "player_unavailable",
+                           f"{latest['player_name']} is not expected to play in week {week}: {absence}.",
+                           {"week": week, "player_id": player_id, "player_name": latest["player_name"],
+                            "reason": absence, "available_weeks": player_weeks})
         # A week other players have is this player's bye (or he wasn't projected).
         all_weeks = db.available_weeks()
         reason = "is a bye or unprojected week for this player" if week in all_weeks else "has no projections"
@@ -433,7 +441,8 @@ def compare(
         row = next((r for r in rows if r["week"] == week), None)
         latest = rows[-1]
         entries.append({"player": {k: latest[k] for k in ("player_id", "player_name", "position", "team")},
-                        "projection": _projection(row) if row else None, "chance_to_score_most": None})
+                        "projection": _projection(row) if row else None,
+                        "unavailable": None if row else db.unavailable(pid, week), "chance_to_score_most": None})
         if row:
             contenders.append((pid, row["position"], row["projected_ppr"]))
 

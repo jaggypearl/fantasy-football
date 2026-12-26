@@ -108,7 +108,8 @@ export interface SeasonRankings {
 
 export interface CompareEntry {
   player: Player;
-  projection: Projection | null; // null on a bye
+  projection: Projection | null; // null on a bye, or when he is not expected to play
+  unavailable?: string | null; // why he is not expected to play
   chance_to_score_most: number | null;
 }
 
@@ -202,6 +203,7 @@ export interface Weeks {
 export type ErrorKind =
   | "ambiguous" // 409, details.candidates
   | "player_not_found" // 404, details.suggestions (name lookups only)
+  | "player_unavailable" // 404, not expected to play that week; the message says why
   | "week_not_found" // 404, a bye week or a week without projections
   | "unavailable" // 503, or the server could not be reached
   | "other";
@@ -229,6 +231,7 @@ function errorKind(status: number, code: string): ErrorKind {
   if (status === 0 || status === 503) return "unavailable";
   if (status === 409) return "ambiguous";
   if (code === "player_not_found") return "player_not_found";
+  if (code === "player_unavailable") return "player_unavailable";
   if (code === "week_not_found" || code === "no_projections") return "week_not_found";
   return "other";
 }

@@ -12,7 +12,10 @@ player_id rather than by name (training and roster names differ for a dozen
 players, e.g. "Kenneth Gainwell" / "Kenny Gainwell"), and the stat line predict
 prints is captured as numbers instead.
 
-The players are the 2026 QBs, RBs, WRs and TEs in final_training_data.parquet.
+The players are the 2026 QBs, RBs, WRs and TEs in final_training_data.parquet, plus
+anyone in a starting spot on the newest depth chart who has no 2026 stats yet. A player
+who can't play a week (on a reserve list, released, or ruled out on its injury report)
+gets no projection for it; he goes in the `unavailable` table with the reason instead.
 Rows land in the `projections` table keyed on (player_name, week); a run replaces
 every row of the weeks it projects.
 """
@@ -37,6 +40,8 @@ STAT_COLUMNS = ("passing_attempts", "passing_yards", "passing_tds", "interceptio
                 "rushing_yards", "rushing_tds", "carries", "receptions",
                 "receiving_yards", "receiving_tds")
 PROGRESS_EVERY = 25
+# Depth chart spots that count as starting, for players with no 2026 stats yet.
+STARTING_SPOTS = {"QB": 1, "RB": 2, "WR": 3, "TE": 1}
 
 CREATE_TABLE = f"""
 CREATE TABLE IF NOT EXISTS projections (
@@ -53,6 +58,19 @@ CREATE TABLE IF NOT EXISTS projections (
 )
 """
 
+CREATE_UNAVAILABLE = """
+CREATE TABLE IF NOT EXISTS unavailable (
+    player_id   text    NOT NULL,
+    player_name text    NOT NULL,
+    position    text    NOT NULL,
+    team        text    NOT NULL,
+    week        integer NOT NULL,
+    reason      text    NOT NULL,
+    PRIMARY KEY (player_id, week)
+)
+"""
+UNAVAILABLE_COLUMNS = ("player_id", "player_name", "position", "team", "week", "reason")
+
 COLUMNS = ("player_name", "player_id", "position", "team", "week", "opponent",
            "projected_ppr") + STAT_COLUMNS
 
@@ -68,6 +86,17 @@ def remaining_weeks(today: date) -> list[int]:
     return [int(week) for week, day in first_game.items() if day.date() > today]
 
 
+def new_starters(known: set) -> pd.DataFrame:
+    """Starters on the newest depth chart with no 2026 training row, e.g. a quarterback
+    promoted before his first game."""
+    chart = prediction.read_optional_csv(prediction.DEPTH_CHART_PATH)
+    if chart.empty:
+        return pd.DataFrame(columns=["player_id", "player_name"])
+    chart = chart[(chart["week"] == chart["week"].max()) & chart["player_id"].notna()]
+    starting = chart["depth_chart_rank"] <= chart["position"].map(STARTING_SPOTS)
+    return chart.loc[starting & ~chart["player_id"].isin(known), ["player_id", "player_name"]].drop_duplicates("player_id")
+
+
 def load_players() -> pd.DataFrame:
     """One row per 2026 skill player: player_id and the name training data knows him by."""
     rows = pd.read_parquet(prediction.TRAINING_PATH,
@@ -75,6 +104,7 @@ def load_players() -> pd.DataFrame:
                            filters=[("season", "==", float(prediction.TARGET_SEASON))])
     rows = rows[rows["bio_position"].isin(POSITIONS) & rows["player_id"].notna()]
     latest = rows.sort_values("week").groupby("player_id").tail(1)
+    latest = pd.concat([latest, new_starters(set(latest["player_id"]))])
     return latest.sort_values("player_name")[["player_id", "player_name"]].reset_index(drop=True)
 
 
@@ -171,6 +201,17 @@ class BatchPredictor:
         rows = bio[bio["player_id"] == player_id]
         return None if rows.empty else str(rows.sort_values("week")["player_name"].iloc[-1])
 
+    def unavailable(self, player_id, name: str, week: int) -> dict | None:
+        """A row for the `unavailable` table if the player can't play the week, else None."""
+        schedule = self._load_csv(prediction.SCHEDULE_PATH, f"{prediction.TARGET_SEASON} schedule")
+        reason = self._season_form(week, schedule).unavailable(player_id)
+        if reason is None:
+            return None
+        bio = self._load_csv(prediction.BIO_PATH, f"{prediction.TARGET_SEASON} bio data")
+        player = self._originals["find_player"](bio[bio["player_id"] == player_id], name)
+        return {"player_id": player_id, "player_name": name, "position": player["position"],
+                "team": prediction.normalize_team(player["team"]), "week": week, "reason": reason}
+
     def project(self, player_id, name: str, week: int) -> dict:
         """One player-week, exactly as `python prediction.py NAME --week WEEK` computes it."""
         self._reset(player_id)
@@ -193,9 +234,9 @@ class BatchPredictor:
         return row
 
 
-def compute(players: pd.DataFrame, weeks: list[int]) -> tuple[list[dict], list[str], int]:
+def compute(players: pd.DataFrame, weeks: list[int]) -> tuple[list[dict], list[dict], list[str], int]:
     predictor = BatchPredictor()
-    rows, errors, byes = [], [], 0
+    rows, absences, errors, byes = [], [], [], 0
     started = time.time()
 
     with predictor.patched():
@@ -206,6 +247,10 @@ def compute(players: pd.DataFrame, weeks: list[int]) -> tuple[list[dict], list[s
                               f"{prediction.TARGET_SEASON} rosters")
             else:
                 for week in weeks:
+                    absence = predictor.unavailable(player.player_id, roster_name, week)
+                    if absence is not None:
+                        absences.append(absence)
+                        continue
                     try:
                         row = predictor.project(player.player_id, roster_name, week)
                     except prediction.PredictionError as exc:
@@ -224,10 +269,10 @@ def compute(players: pd.DataFrame, weeks: list[int]) -> tuple[list[dict], list[s
             if done % PROGRESS_EVERY == 0 or done == len(players):
                 elapsed = time.time() - started
                 eta = elapsed / done * (len(players) - done)
-                print(f"  {done}/{len(players)} players | {len(rows)} rows, {byes} byes, "
+                print(f"  {done}/{len(players)} players | {len(rows)} rows, {len(absences)} out, {byes} byes, "
                       f"{len(errors)} errors | {elapsed:.0f}s elapsed, ~{eta:.0f}s left", flush=True)
 
-    return rows, errors, byes
+    return rows, absences, errors, byes
 
 
 # ---------------------------------------------------------------------------
@@ -248,7 +293,8 @@ def database_engine() -> sa.Engine:
     return sa.create_engine(url, pool_pre_ping=True)
 
 
-def write_rows(engine: sa.Engine, rows: list[dict], weeks: list[int], replace_weeks: bool) -> None:
+def write_rows(engine: sa.Engine, rows: list[dict], absences: list[dict], weeks: list[int],
+               replace_weeks: bool) -> None:
     """Write in one transaction, so readers never see a half-written week.
 
     With replace_weeks, every existing row of the projected weeks is dropped
@@ -261,10 +307,16 @@ def write_rows(engine: sa.Engine, rows: list[dict], weeks: list[int], replace_we
     try:
         with connection.cursor() as cursor:
             cursor.execute(CREATE_TABLE)
+            cursor.execute(CREATE_UNAVAILABLE)
             # A player cut or retired since the last run has no row this time;
             # his old projection for these weeks should not outlive him.
             if replace_weeks:
                 cursor.execute("DELETE FROM projections WHERE week = ANY(%s)", (weeks,))
+                cursor.execute("DELETE FROM unavailable WHERE week = ANY(%s)", (weeks,))
+                if absences:
+                    execute_values(
+                        cursor, f"INSERT INTO unavailable ({', '.join(UNAVAILABLE_COLUMNS)}) VALUES %s",
+                        [tuple(row[column] for column in UNAVAILABLE_COLUMNS) for row in absences])
             execute_values(
                 cursor,
                 f"INSERT INTO projections ({', '.join(COLUMNS)}) VALUES %s "
@@ -284,6 +336,7 @@ def main() -> None:
                         help="weeks to project (default: every week with no game kicked off)")
     parser.add_argument("--limit", type=int, metavar="N", help="only the first N players, for testing")
     parser.add_argument("--dry-run", action="store_true", help="compute but do not write to the database")
+    parser.add_argument("--csv", metavar="PREFIX", help="also save the rows to PREFIX_projections.csv and PREFIX_unavailable.csv")
     parser.add_argument("--no-refresh", action="store_true",
                         help=f"use the saved depth chart even if it is over {prediction.DEPTH_REFRESH_HOURS}h old")
     args = parser.parse_args()
@@ -313,8 +366,8 @@ def main() -> None:
 
     print(f"Projecting {len(players)} players x weeks {weeks[0]}-{weeks[-1]} ({len(weeks)} weeks) as of {today}")
     started = time.time()
-    rows, errors, byes = compute(players, weeks)
-    print(f"Computed {len(rows)} projections ({byes} bye weeks skipped) in {time.time() - started:.0f}s")
+    rows, absences, errors, byes = compute(players, weeks)
+    print(f"Computed {len(rows)} projections ({len(absences)} unavailable, {byes} bye weeks skipped) in {time.time() - started:.0f}s")
 
     if errors:
         print(f"{len(errors)} error(s):")
@@ -327,6 +380,9 @@ def main() -> None:
         raise SystemExit(f"two players share a name, which the (player_name, week) key cannot hold:\n"
                          f"{duplicates.drop_duplicates().to_string(index=False)}")
 
+    if args.csv:
+        pd.DataFrame(rows, columns=list(COLUMNS)).to_csv(f"{args.csv}_projections.csv", index=False)
+        pd.DataFrame(absences, columns=list(UNAVAILABLE_COLUMNS)).to_csv(f"{args.csv}_unavailable.csv", index=False)
     if args.dry_run:
         print("Dry run: nothing written.")
         return
@@ -334,7 +390,7 @@ def main() -> None:
         raise SystemExit("nothing to write")
 
     started = time.time()
-    write_rows(engine, rows, weeks, replace_weeks=not args.limit)
+    write_rows(engine, rows, absences, weeks, replace_weeks=not args.limit)
     print(f"Wrote {len(rows)} rows to projections in {time.time() - started:.1f}s")
 
 

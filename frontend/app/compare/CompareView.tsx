@@ -119,7 +119,7 @@ function Comparison({ entries }: { entries: CompareEntry[] }) {
     return (
       <StatusMessage
         title="Not enough players have a game this week"
-        body="A player with no projection is usually on a bye. Try another week."
+        body="A player with no projection is on a bye or not expected to play. Try another week."
       />
     );
   }
@@ -199,7 +199,11 @@ function Comparison({ entries }: { entries: CompareEntry[] }) {
                   </div>
                 </dl>
               ) : (
-                <p className="compare-bye">No projection this week (likely a bye).</p>
+                <p className="compare-bye">
+                  {entry.unavailable
+                    ? `Not expected to play: ${entry.unavailable}.`
+                    : "No projection this week (likely a bye)."}
+                </p>
               )}
             </li>
           );

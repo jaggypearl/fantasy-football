@@ -101,6 +101,16 @@ def player_week_rows(player_id: str) -> list[dict]:
                  player_id=player_id)
 
 
+def unavailable(player_id: str, week: int) -> str | None:
+    """Why the player has no projection that week, if he was ruled out of it."""
+    try:
+        rows = fetch("SELECT reason FROM unavailable WHERE player_id = :player_id AND week = :week",
+                     player_id=player_id, week=week)
+    except sa.exc.ProgrammingError:  # the table does not exist until batch_compute.py next runs
+        return None
+    return rows[0]["reason"] if rows else None
+
+
 def rankings(position: str, week: int, limit: int) -> list[dict]:
     return fetch(f"""
         SELECT {PROJECTION_COLUMNS} FROM projections
