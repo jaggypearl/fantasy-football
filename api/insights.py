@@ -131,6 +131,8 @@ class Snapshot:
     projections: list[dict]
     actuals: dict[tuple[str, int], dict]
     last_played_week: int | None
+    # (team, week) pairs with box scores in. Mid-week, only some teams' games are.
+    reported: set[tuple[str, int]] = field(default_factory=set)
     graded: list[dict] = field(default_factory=list)  # projection rows + "actual"
     did_not_play: int = 0
     residuals: dict[str, Residuals] = field(default_factory=dict)
@@ -150,15 +152,15 @@ def _build() -> Snapshot:
 
     actuals = {(row["player_id"], row["week"]): row for row in actual_rows}
     last_played = max((row["week"] for row in actual_rows), default=None)
-    snap = Snapshot(projections=projections, actuals=actuals, last_played_week=last_played)
+    snap = Snapshot(projections=projections, actuals=actuals, last_played_week=last_played,
+                    reported={(row["team"], row["week"]) for row in actual_rows})
 
     pairs: dict[str, list[tuple[float, float]]] = {}
     for row in projections:
-        if last_played is None or row["week"] > last_played:
-            continue
         actual = actuals.get((row["player_id"], row["week"]))
         if actual is None:
-            snap.did_not_play += 1
+            if (row["team"], row["week"]) in snap.reported:
+                snap.did_not_play += 1
             continue
         graded = {**row, "actual": actual["fantasy_points_ppr"]}
         snap.graded.append(graded)
@@ -220,8 +222,11 @@ def history(player_id: str) -> list[dict]:
     """The player's season week by week: projection (if one was published) and result (if he played)."""
     snap = snapshot()
     by_week: dict[int, dict] = {}
+    missed: set[int] = set()  # weeks his team's box score is in without him
     for row in snap.projections:
         if row["player_id"] == player_id:
+            if (row["team"], row["week"]) in snap.reported:
+                missed.add(row["week"])
             by_week[row["week"]] = {"week": row["week"], "opponent": row["opponent"],
                                     "projected_ppr": round(row["projected_ppr"], 2), "actual_ppr": None}
     for (pid, week), row in snap.actuals.items():
@@ -229,8 +234,8 @@ def history(player_id: str) -> list[dict]:
             entry = by_week.setdefault(week, {"week": week, "opponent": row["opponent"], "projected_ppr": None})
             entry["actual_ppr"] = round(row["fantasy_points_ppr"], 2)
     for week, entry in by_week.items():
-        played = snap.last_played_week is not None and week <= snap.last_played_week
-        entry["status"] = ("played" if entry["actual_ppr"] is not None else "did_not_play") if played else "upcoming"
+        entry["status"] = ("played" if entry["actual_ppr"] is not None
+                           else "did_not_play" if week in missed else "upcoming")
     return [by_week[week] for week in sorted(by_week)]
 
 
@@ -461,7 +466,8 @@ def recap(week: int | None) -> dict | None:
                     "projected_ppr": round(proj["projected_ppr"], 1) if proj else None}
 
         busts = [(proj["projected_ppr"] - row["fantasy_points_ppr"], row) for row in played
-                 if (proj := projected.get(row["player_id"])) and proj["projected_ppr"] >= BUST_MIN_PROJECTED]
+                 if (proj := projected.get(row["player_id"])) and proj["projected_ppr"] >= BUST_MIN_PROJECTED
+                 and row["fantasy_points_ppr"] < proj["projected_ppr"]]
         bust = max(busts, key=lambda item: item[0], default=None)
         positions.append({"position": position, "top": [line(r) for r in top],
                           "bust": line(bust[1]) if bust else None})
