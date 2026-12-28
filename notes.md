@@ -7,11 +7,11 @@
 *Every fetch script takes `--years` so one season can be refreshed without
 re-downloading the rest: `python data_fetching/fetch_play_by_play.py --years 2026`.*
 
-- [x] Player box scores / game stats — 2010–2026 (2026 through week 15, plus the four week 16 games through Dec 25)
+- [x] Player box scores / game stats — 2010–2026 (2026 through week 16, except NYG@DET on Dec 28)
     - RESOLVED: `nfl_data_py.import_weekly_data` 404s for 2025+ (nflverse retired that release). `fetch_box_scores.py` now falls back to `nflreadpy.load_player_stats`, renaming `team`/`passing_interceptions`/`sacks_suffered`/`sack_yards_lost` back to the legacy header. Validated on 2024 where both feeds exist: counting stats match 100%, `fantasy_points_ppr` 99.8%, and the offensive-activity filter reproduces 5,339 of 5,340 legacy player-weeks. `dakota` is the one legacy column nflverse dropped — written as blank.
     - 2025 and 2026 box score CSVs now exist, so Layer 1's play-by-play rebuild no longer fires for 2025. Delete `box_scores_2025.csv` to go back to the derived path.
 - [x] Player biographical data (age, experience, position) — 2010–2026
-- [x] Schedules — 2010–2026 (2026 weeks 1–15 have final scores, plus the four week 16 games through Dec 25)
+- [x] Schedules — 2010–2026 (2026 weeks 1–16 have final scores, except NYG@DET on Dec 28)
 - [x] Team & coaching records — 2010–2026 (`import_team_desc` is static, no season dimension)
 - [x] Weather — 2010–2026
     - pulled from nflverse's schedules dataset (`nfl_data_py.import_schedules`, sourced from habitatring.com/games.csv), not scraped — pro-football-reference.com blocks scrapers via Cloudflare
@@ -21,14 +21,14 @@ re-downloading the rest: `python data_fetching/fetch_play_by_play.py --years 202
     - the spread/total the model actually uses (`spread_line`, `total_line`) come from the schedules feed and are current
 - [x] Injury reports — 2010–2026 (2026 through week 16)
     - on Windows, `nfl_data_py.import_injuries` needs the `tzdata` package installed (Windows has no built-in IANA timezone database, which pandas needs for the tz-aware `date_modified` column)
-- [x] Play-by-play / target share — 2010–2026 (2026 through week 15, plus the four week 16 games through Dec 25)
-- [x] Next Gen Stats (NGS) — 2016–2026 (2026 through week 15, plus the four week 16 games through Dec 25)
+- [x] Play-by-play / target share — 2010–2026 (2026 through week 16, except NYG@DET on Dec 28)
+- [x] Next Gen Stats (NGS) — 2016–2026 (2026 through week 16, except NYG@DET on Dec 28)
     - covers passing, rushing, and receiving via `nfl_data_py.import_ngs_data`, saved to separate subfolders under `data/raw/ngs/`
 - [x] Depth charts — 2010–2026 (2026 through the upcoming week)
     - a week's chart is the last snapshot published before that week's first kickoff (by game time, not date). The one week that has not kicked off yet gets the newest snapshot. The feed publishes about twice a day, and `prediction.py` re-fetches the 2026 file when it is over 12h old (`--no-refresh` to skip)
     - the old rule skipped the upcoming week, so week-3 projections fell back to the week-2 chart and missed JAX moving Parker Washington to WR1 on Sep 21
-- [x] O-line rankings (weekly) — 2010–2026 (2026 through week 15, plus the four week 16 games through Dec 25, derived from play-by-play)
-- [x] Strength of schedule — 2010–2026 (2026 `adjusted_sos` computed through week 15)
+- [x] O-line rankings (weekly) — 2010–2026 (2026 through week 16, except NYG@DET on Dec 28, derived from play-by-play)
+- [x] Strength of schedule — 2010–2026 (2026 `adjusted_sos` computed through week 16, except NYG@DET)
 - [~] Offensive coordinators — 2010–2026
     - nflverse has no coaching-staff endpoint, so 2026 coordinator NAMES are still carried forward from 2025 and will be wrong wherever a team changed OCs
     - the tendency columns ARE real 2026 now (computed from 2026 play-by-play); the `source` column records which is which
