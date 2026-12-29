@@ -80,7 +80,7 @@ def main() -> None:
                     continue
                 form = predictor._forms[week]
                 lead = form.lead_back(row["team"])
-                out = bool(lead) and lead[0] != pid and not form.lead_back_plays(lead[0], lead[2], row["team"])[0]
+                out = bool(lead) and lead[0] != pid and not form.lead_back_plays(lead[0])[0]
                 rows.append({**{k: row[k] for k in ("player_id", "player_name", "position", "team", "week")},
                              "projected": row["projected_ppr"], "actual": actual, "lead_out": out,
                              "next_back": out and form._next_back_on_chart(row["team"], lead[0]) == pid})

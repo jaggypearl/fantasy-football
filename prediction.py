@@ -166,6 +166,19 @@ NEXT_BACK_BY = "chart"
 # With fewer games than this without the lead back, the next back's games beside him,
 # credited with BACKUP_ABSORBED_SHARE of his line, are counted as well.
 NEXT_BACK_MIN_GAMES = 3
+# The next back steps into the lead back's role, so his games without the lead back are
+# averaged with the lead back's own per-game line. The lead back's side weighs
+# k / (k + games the next back has played without him), with k below.
+LEAD_ROLE_GAMES = 1.0
+# The models hold a fill-in near a typical back's line however well he has done: in 2025-2026,
+# next backs averaging 17+ PPR without the lead back were projected 12.8 and scored 16.4
+# (12 games). So the next back's projected line is averaged with his own per-game line
+# without the lead back, which weighs games / (games + k). Over all 97 next-back games this
+# left the MAE alone (5.73 to 5.72) and took the bias from -1.5 to -1.1. 0 switches it off.
+FILL_IN_FORM_GAMES = 2.0
+# Until the week's game statuses are out, a lead back who missed the team's last game and is
+# no longer RB1 on its newest depth chart is taken to be out.
+PRESUME_DEMOTED_LEAD_OUT = True
 
 # A back who is no longer on the team cannot be its lead back.
 LEAD_BACK_ON_ROSTER = True
@@ -387,6 +400,8 @@ class SeasonForm:
         self.target_report = report
         # Backs not playing the target week; usage_role ranks the rest without them.
         self.absent_ids: set = set()
+        # The next back's own games without the lead back, set by for_backup when he steps in.
+        self.fill_in_games: pd.DataFrame | None = None
 
         # A week's own chart is frozen at its first kickoff. While it still has games to
         # play, the newest chart is the better guide for them.
@@ -435,14 +450,41 @@ class SeasonForm:
             return self.roster_out[player_id]
         report = self.target_report
         if report.empty:
-            return None
+            return self._presumed_out(player_id)
         listed = report[(report["gsis_id"] == player_id) & report["report_status"].notna()]
         if listed.empty:
-            return None
+            return self._presumed_out(player_id)
         if "date_modified" in listed.columns:
             listed = listed.sort_values("date_modified")
         status = str(listed["report_status"].iloc[-1])
         return f"{status} on the injury report" if status in LEAD_BACK_ABSENT_STATUSES else None
+
+    def _presumed_out(self, player_id) -> str | None:
+        """Why a lead back with no game status yet is taken to be out, or None.
+
+        Only when he missed the team's last game and the team has also moved him off
+        RB1 on its chart. Once the team's game statuses are out they decide instead.
+        """
+        if not PRESUME_DEMOTED_LEAD_OUT or not self.has_data() or self.depth_chart.empty:
+            return None
+        rows = self.box[self.box["player_id"] == player_id]
+        if rows.empty:
+            return None
+        team = self.roster_team.get(player_id) or rows.sort_values("week")["team"].iloc[-1]
+        report = self.target_report
+        if not report.empty and (report["report_status"].notna() & (report["team"] == team)).any():
+            return None
+        lead = self.lead_back(team)
+        if lead is None or lead[0] != player_id:
+            return None
+        last_week = int(self.box.loc[self.box["team"] == team, "week"].max())
+        chart = self.depth_chart
+        chart = chart[(chart["team"].map(normalize_team) == team) & (chart["position"] == "RB")]
+        if last_week in lead[2] or chart.empty:
+            return None
+        if (chart.loc[chart["player_id"] == player_id, "depth_chart_rank"] == 1).any():
+            return None
+        return f"missed week {last_week} and is no longer RB1 on the depth chart (no injury status yet)"
 
     def _latest_depth_chart(self, week_open: bool) -> tuple[pd.DataFrame, int | None]:
         """The most recent chart published at or before the target week."""
@@ -757,43 +799,17 @@ class SeasonForm:
         rows = backs[backs["player_id"] == lead]
         return lead, str(rows["player_display_name"].iloc[0]), set(int(w) for w in rows["week"])
 
-    def lead_back_plays(self, lead_id, lead_weeks: set[int], team: str) -> tuple[bool, str]:
+    def lead_back_plays(self, lead_id) -> tuple[bool, str]:
         """Whether the lead back is expected to play the target week, and why.
 
-        The target week's injury report decides when it lists him. Otherwise he
-        is taken to be in whatever state he was in for the team's last game: a
-        player placed on IR drops off the weekly report, and weeks further out
-        have no report yet.
+        He is, unless he is ruled out: Out/Doubtful on the target week's injury
+        report, on a reserve list, or (before statuses are out) see _presumed_out.
+        Missing the last game is not enough on its own. This is
+        the same check that withholds his own projection, so he and his backup are
+        never both projected as the starter.
         """
-        week = self.target_week
-        if lead_id in self.roster_out:
-            return False, self.roster_out[lead_id]
-        team_weeks = sorted(int(w) for w in self.box.loc[self.box["team"] == team, "week"].unique())
-        played_last = bool(team_weeks) and team_weeks[-1] in lead_weeks
-        last_text = f"week {team_weeks[-1]}" if team_weeks else "the last game"
-
-        report = self.target_report
-        if not report.empty:
-            listed = report[(report["gsis_id"] == lead_id) & report["report_status"].notna()]
-            if not listed.empty:
-                if "date_modified" in listed.columns:
-                    listed = listed.sort_values("date_modified")
-                status = str(listed["report_status"].iloc[-1])
-                if status in LEAD_BACK_ABSENT_STATUSES:
-                    return False, f"{status} on the week {week} injury report"
-                return True, f"{status} on the week {week} injury report"
-            # Game statuses go out with the final report. Once the team's are out,
-            # a listed player with none was cleared, and an unlisted one is healthy
-            # if he played last week (one who didn't may have gone to IR, which
-            # takes him off the report).
-            published = not report[(report["team"] == team) & report["report_status"].notna()].empty
-            if published and (report["gsis_id"] == lead_id).any():
-                return True, f"listed without a game status (cleared) on the week {week} injury report"
-            if published and played_last:
-                return True, f"not on the week {week} injury report"
-        if played_last:
-            return True, f"played {last_text}; no week {week} injury status yet"
-        return False, f"missed {last_text}; assumed still out (no week {week} status clearing him)"
+        reason = self.unavailable(lead_id)
+        return reason is None, reason or f"not ruled out for week {self.target_week}"
 
     def for_backup(self, player_id, name: str, team: str, position: str) -> tuple["SeasonForm", str | None, bool]:
         """This form as a backup back should see it for the target week.
@@ -814,7 +830,7 @@ class SeasonForm:
         if my_id == lead_id:
             return self, None, False
 
-        plays, why = self.lead_back_plays(lead_id, lead_weeks, team)
+        plays, why = self.lead_back_plays(lead_id)
         on_team = mine[mine["team"] == team]
         beside = on_team["week"].isin(lead_weeks)
         keep = beside if plays else ~beside
@@ -834,19 +850,34 @@ class SeasonForm:
         top_backup = beside_lead.groupby("player_id")["usage"].mean().idxmax() if not beside_lead.empty else None
         if NEXT_BACK_BY == "chart":
             top_backup = self._next_back_on_chart(team, lead_id) or top_backup
-        if kept and (my_id != top_backup or kept >= NEXT_BACK_MIN_GAMES):
+        if kept and my_id != top_backup:
             return view, (f"lead back {lead_name} out ({why}): only his {kept} {team} game(s) without "
-                          f"{lead_name} count"), my_id == top_backup
+                          f"{lead_name} count"), False
         if my_id != top_backup:
             view.box = self.box
             return view, f"lead back {lead_name} out ({why}); not the top backup, form unchanged", False
 
+        credited = [column for column in BACKUP_ABSORBED_SHARE if column in self.box.columns]
+        lead_rows = backs[backs["player_id"] == lead_id].set_index("week")
+        lead_weight = LEAD_ROLE_GAMES / (LEAD_ROLE_GAMES + kept) if kept else 0.0
+        without = on_team.index[~beside]
+        view.fill_in_games = on_team.loc[without]
+        lead_line = lead_rows[credited].astype("float64").fillna(0.0).mean()
+        stepped_in = (self.box.loc[without, credited].astype("float64").fillna(0.0) * (1.0 - lead_weight)
+                      + lead_line * lead_weight)
+        blend_text = f"averaged with {lead_name}'s per-game line (weight {lead_weight:.0%})"
+        if kept >= NEXT_BACK_MIN_GAMES:
+            view.box = view.box.copy()
+            view.box[credited] = view.box[credited].astype("float64")
+            view.box.loc[without, credited] = stepped_in
+            return view, (f"lead back {lead_name} out ({why}): only his {kept} {team} game(s) without "
+                          f"{lead_name} count, {blend_text}"), True
+
         # Never (or hardly) played without him: credit each game beside him with the share of
         # the lead back's line that RB2s typically absorb.
         boosted = self.box.copy()
-        credited = [column for column in BACKUP_ABSORBED_SHARE if column in boosted.columns]
         boosted[credited] = boosted[credited].astype("float64")
-        lead_rows = backs[backs["player_id"] == lead_id].set_index("week")
+        boosted.loc[without, credited] = stepped_in
         for index in on_team.index:
             week = boosted.at[index, "week"]
             if week not in lead_rows.index:
@@ -864,7 +895,8 @@ class SeasonForm:
             boosted.loc[lead_lines, column] = (boosted.loc[lead_lines, column].fillna(0.0)
                                                * (1.0 - BACKUP_ABSORBED_SHARE[column]))
         view.box = boosted
-        return view, (f"lead back {lead_name} out ({why}); {kept or 'no'} {team} game(s) without him yet, so each game "
+        own_text = f"{kept} {team} game(s) without him, {blend_text}" if kept else f"no {team} games without him yet"
+        return view, (f"lead back {lead_name} out ({why}); {own_text}; each game "
                       f"beside him is credited with 41% of his rushing and 43% of his receiving"), True
 
     def _next_back_on_chart(self, team: str, lead_id) -> str | None:
@@ -1423,6 +1455,15 @@ def predict(name: str, requested_week: int | None = None, today: date | None = N
         notes["rb_floor"] += f"; floor lifted {', '.join(lifted)}"
     elif rushing_vector is not None:
         notes["rb_floor"] += "; floor did not change the projection"
+
+    if promote and FILL_IN_FORM_GAMES and form.fill_in_games is not None and len(form.fill_in_games):
+        played = form.fill_in_games
+        own_weight = len(played) / (len(played) + FILL_IN_FORM_GAMES)
+        for stat in predictions:
+            own = max(0.0, float(played[stat].fillna(0.0).mean()))
+            predictions[stat] = own_weight * own + (1.0 - own_weight) * predictions[stat]
+        backup_note += (f"; projected line averaged with his own over the {len(played)} game(s) "
+                        f"without the lead back (weight {own_weight:.0%})")
 
     weights = metadata["ppr_weights"]
     points = max(0.0, sum(predictions.get(stat, 0.0) * weight for stat, weight in weights.items()))
