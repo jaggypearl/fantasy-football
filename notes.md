@@ -19,7 +19,7 @@ re-downloading the rest: `python data_fetching/fetch_play_by_play.py --years 202
 - [ ] Vegas betting lines — 2013–2020 ONLY
     - nflverse stopped publishing the scoring-lines release after 2020. `import_sc_lines` still resolves but returns zero rows for 2021–2026, so `vegas_team_line` is NaN for every season since. Not a 2026 problem — it has been dead for five seasons.
     - the spread/total the model actually uses (`spread_line`, `total_line`) come from the schedules feed and are current
-- [x] Injury reports — 2010–2026 (2026 through week 16)
+- [x] Injury reports — 2010–2026 (2026 through week 16, plus first week 17 practice reports for BAL, CIN, JAX, KC, LAC, WAS as of Dec 30; no game statuses yet)
     - on Windows, `nfl_data_py.import_injuries` needs the `tzdata` package installed (Windows has no built-in IANA timezone database, which pandas needs for the tz-aware `date_modified` column)
 - [x] Play-by-play / target share — 2010–2026 (2026 through week 16)
 - [x] Next Gen Stats (NGS) — 2016–2026 (2026 through week 16)
